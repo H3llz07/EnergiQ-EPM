@@ -1,0 +1,93 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import { apiClient, type DataStatusResponse, type DatasetMode } from "~/lib/api/client";
+
+interface AppStateContextValue {
+  datasetMode: DatasetMode | null;
+  dataStatus: DataStatusResponse | null;
+  dataStatusError: string | null;
+  lastHouseholdId: string;
+  setLastHouseholdId: (id: string) => void;
+  lastEpmRoute: string;
+  setLastEpmRoute: (route: string) => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: Dispatch<SetStateAction<boolean>>;
+}
+
+const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+interface AppStateProviderProps {
+  children: ReactNode;
+  initialDataStatus?: DataStatusResponse | null;
+  initialDataStatusError?: string | null;
+}
+
+export function AppStateProvider({
+  children,
+  initialDataStatus,
+  initialDataStatusError = null,
+}: AppStateProviderProps) {
+  const [dataStatus, setDataStatus] = useState<DataStatusResponse | null>(
+    initialDataStatus ?? null,
+  );
+  const [dataStatusError, setDataStatusError] = useState<string | null>(initialDataStatusError);
+  const [lastHouseholdId, setLastHouseholdId] = useState<string>("HH_0001");
+  const [lastEpmRoute, setLastEpmRoute] = useState<string>("/epm");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialDataStatus !== undefined) {
+      setDataStatus(initialDataStatus);
+      setDataStatusError(initialDataStatusError);
+      return;
+    }
+    const controller = new AbortController();
+    apiClient
+      .getDataStatus(controller.signal)
+      .then((status) => {
+        setDataStatus(status);
+        setDataStatusError(null);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message =
+          error instanceof Error ? error.message : "No fue posible consultar el estado del dataset.";
+        setDataStatusError(message);
+      });
+
+    return () => controller.abort();
+  }, [initialDataStatus, initialDataStatusError]);
+
+  const value = useMemo<AppStateContextValue>(
+    () => ({
+      datasetMode: dataStatus?.dataset_mode ?? null,
+      dataStatus,
+      dataStatusError,
+      lastHouseholdId,
+      setLastHouseholdId,
+      lastEpmRoute,
+      setLastEpmRoute,
+      sidebarCollapsed,
+      setSidebarCollapsed,
+    }),
+    [dataStatus, dataStatusError, lastHouseholdId, lastEpmRoute, sidebarCollapsed],
+  );
+
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+export function useAppState(): AppStateContextValue {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) {
+    throw new Error("useAppState must be used within AppStateProvider");
+  }
+  return ctx;
+}

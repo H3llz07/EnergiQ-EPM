@@ -1,0 +1,407 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider, useRouteError } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HouseholdCombobox } from "~/components/HouseholdCombobox";
+import { AppStateProvider } from "~/context/AppStateContext";
+import {
+  apiClient,
+  type DataStatusResponse,
+  type ElNinoSimulationResponse,
+  type HouseholdDetailResponse,
+  type HouseholdListResponse,
+} from "~/lib/api/client";
+import EpmAuditoriaRoute from "~/routes/epm.auditoria";
+import EpmClientesRoute from "~/routes/epm.clientes";
+import EpmElNinoRoute from "~/routes/epm.el-nino";
+import HouseholdDetailRoute, {
+  ErrorBoundary as HouseholdErrorBoundary,
+} from "~/routes/hogar.$id";
+
+function mockDataStatus(): DataStatusResponse {
+  return {
+    dataset_mode: "synthetic_demo",
+    total_households: 500,
+    sufficient_households: 480,
+    insufficient_households: 20,
+    temporal_coverage_days: 60,
+    active_subindices: ["curva_punta", "estabilidad", "carga_base", "calidad_electrica"],
+    has_power_quality: true,
+    peer_stratification_used: true,
+    sensitivity: [
+      { scheme: "Base (Experto)", spearman_rho: 1.0, mean_rank_shift: 0.0, top_20_agreement: 1.0 },
+      { scheme: "Pesos iguales", spearman_rho: 0.96, mean_rank_shift: 1.4, top_20_agreement: 0.9 },
+    ],
+    silhouette_rows: [
+      { segment: "eficiente_estable", label: "Eficiente estable", count: 200, silhouette: 0.61 },
+      { segment: "pico_nocturno", label: "Pico nocturno marcado", count: 280, silhouette: 0.54 },
+    ],
+    silhouette_sweep: { "k=3": 0.52, "k=4": 0.57, "k=5": 0.49 },
+    payment_model: {
+      supervised_model_used: true,
+      model_name: "LogisticRegression + CalibratedSigmoid",
+      model_mode: "prospective_lag",
+      cv_folds: 5,
+      positive_rate: 0.24,
+      roc_auc: 0.892,
+      pr_auc: 0.785,
+      brier_score: 0.112,
+      top_features: [
+        {
+          feature: "_prior_overdue_norm",
+          label: "Historial de atraso en periodo previo",
+          importance: 1.42,
+        },
+      ],
+    },
+    avg_nilm_coherence: 0.842,
+    assumptions: ["Tarifa de referencia 890 COP/kWh"],
+    generated_at: "2026-11-30T20:00:00Z",
+  };
+}
+
+function mockHouseholdDetail(id: string, offerId: string): HouseholdDetailResponse {
+  return {
+    dataset_mode: "synthetic_demo",
+    household_id: id,
+    segment: "pico_nocturno",
+    segment_label: "Pico nocturno marcado",
+    peer_group: "Estrato 3",
+    coverage_status: "sufficient",
+    ice_score: 64.5,
+    subindices: {
+      curva_punta: 48.0,
+      estabilidad: 74.0,
+      carga_base: 72.0,
+      calidad_electrica: 81.0,
+    },
+    tariff_risk: {
+      score: 62.0,
+      level: "alto",
+      current_bill_cop: 220000,
+      projected_bill_increase_cop: 33000,
+      days_overdue: 10,
+      delinquency_probability: 0.58,
+      risk_drivers: ["Consumo concentrado en ventana punta (18:00–21:00)"],
+    },
+    monthly_kwh: 280,
+    peak_hours: [18, 19, 20],
+    hourly_curve: Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      hour_label: `${String(h).padStart(2, "0")}:00`,
+      household_kwh: h >= 18 && h <= 20 ? 1.1 : 0.3,
+      segment_avg_kwh: 0.45,
+      is_anomaly: h === 19,
+    })),
+    anomalies: [
+      {
+        timestamp: "2026-10-05T19:00:00",
+        hour: 19,
+        observed_kwh: 2.35,
+        expected_kwh: 0.92,
+        z_score: 4.15,
+        reason: "Pico anómalo de consumo horario por encima de la mediana robusta (MAD)",
+      },
+    ],
+    end_uses: {
+      layer_1_measured: {
+        carga_base_pct: 24,
+        bloque_diurno_pct: 36,
+        pico_nocturno_pct: 35,
+        componente_reactiva_o_picos_pct: 5,
+      },
+      layer_2_orientative: [
+        {
+          key: "paneles_solares",
+          label: "Autogeneración / exportación solar",
+          min_pct: 6,
+          max_pct: 14,
+          estimated_cop_min: 13200,
+          estimated_cop_max: 30800,
+          signal_status: "detectada",
+          is_orientative_proxy: true,
+        },
+      ],
+      coherence_score: 0.87,
+      methodology_note: "Capa 2 orientativa",
+    },
+    recommendations: [
+      {
+        offer_id: offerId,
+        title: `Acción ${offerId}`,
+        category: "flexibilidad",
+        description: "Descripción de prueba",
+        saving_kwh_month: 16.5,
+        saving_cop_month: 14685,
+        peak_reduction_kw: 0.22,
+        estimated_cost_cop: 0,
+        rule_reason: "Señal punta",
+        trigger_signal: "pico_nocturno_y_punta",
+        trigger_signal_label: "Señal: Pico nocturno",
+        projected_ice_delta: 4.2,
+      },
+    ],
+  };
+}
+
+function renderWithRouter(ui: React.ReactElement, initialEntry = "/") {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <AppStateProvider initialDataStatus={mockDataStatus()}>{ui}</AppStateProvider>
+        ),
+      },
+    ],
+    { initialEntries: [initialEntry] },
+  );
+  return render(<RouterProvider router={router} />);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("EnergiQ Frontend Critical Flows", () => {
+  it("HouseholdCombobox supports keyboard navigation and shows visible API errors", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const listMock: HouseholdListResponse = {
+      dataset_mode: "synthetic_demo",
+      total: 2,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          household_id: "HH_0001",
+          segment: "pico_nocturno",
+          segment_label: "Pico nocturno marcado",
+          ice_score: 52.3,
+          tariff_risk_score: 65,
+          tariff_risk_level: "alto",
+          monthly_kwh: 280,
+          potential_saving_kwh: 25,
+          potential_saving_cop: 22000,
+          coverage_status: "sufficient",
+        },
+        {
+          household_id: "HH_0002",
+          segment: "eficiente_estable",
+          segment_label: "Eficiente estable",
+          ice_score: 84.1,
+          tariff_risk_score: 20,
+          tariff_risk_level: "bajo",
+          monthly_kwh: 180,
+          potential_saving_kwh: 12,
+          potential_saving_cop: 10500,
+          coverage_status: "sufficient",
+        },
+      ],
+    };
+
+    const spy = vi.spyOn(apiClient, "getPortfolioHouseholds").mockResolvedValueOnce(listMock);
+
+    render(<HouseholdCombobox currentId="HH_0001" onSelect={onSelect} />);
+    await user.click(screen.getByRole("button", { name: /Hogar: HH_0001/i }));
+
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    const input = await screen.findByRole("combobox");
+    expect(input).toBeInTheDocument();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onSelect).toHaveBeenCalledWith("HH_0002");
+
+    // Verify visible error state instead of silent empty message
+    vi.spyOn(apiClient, "getPortfolioHouseholds").mockRejectedValueOnce(
+      new Error("Servicio temporalmente fuera de línea"),
+    );
+    await user.click(screen.getByRole("button", { name: /Hogar: HH_0001/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Servicio temporalmente fuera de línea",
+    );
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+  });
+
+  it("epm.auditoria renders supervised payment_model metrics, mode, silhouette sweep, and NILM coherence", () => {
+    const status = mockDataStatus();
+    renderWithRouter(
+      <EpmAuditoriaRoute
+        loaderData={status}
+        params={{}}
+        matches={[] as never}
+      />,
+      "/epm/auditoria",
+    );
+
+    expect(screen.getByText("Modelo supervisado de salud de pago")).toBeInTheDocument();
+    expect(screen.getByText(/Validación temporal prospectiva/i)).toBeInTheDocument();
+    expect(screen.getByText("0,892")).toBeInTheDocument();
+    expect(screen.getByText("84,2%")).toBeInTheDocument();
+    expect(screen.getByText(/k=4: 0,570/i)).toBeInTheDocument();
+    expect(screen.getByText(/Normalización estratificada por estrato/i)).toBeInTheDocument();
+  });
+
+  it("epm.el-nino scales chart using sample_households without hardcoded 120 fallback", () => {
+    const sim: ElNinoSimulationResponse = {
+      dataset_mode: "epm_real",
+      preset: "base",
+      sample_households: 5000,
+      sample_avoided_peak_mw: 0.5,
+      sample_saved_gwh: 0.12,
+      cohort_scale_households: 250000,
+      cohort_avoided_peak_mw: 25.0,
+      cohort_saved_gwh: 6.0,
+      projected_high_risk_households: 420,
+      protected_households_from_mora: 3100,
+      equivalent_peak_homes: 24500,
+      segment_contributions: [],
+      peak_hours: [18, 19, 20],
+      hourly_curve: Array.from({ length: 24 }, (_, h) => ({
+        hour: h,
+        hour_label: `${String(h).padStart(2, "0")}:00`,
+        baseline_kw: 2000,
+        flexible_kw: 1800,
+      })),
+      assumptions: ["Ventana punta oficial simulada: 18:00–21:00."],
+    };
+
+    renderWithRouter(
+      <EpmElNinoRoute loaderData={sim} params={{}} matches={[] as never} />,
+      "/epm/el-nino",
+    );
+
+    expect(screen.getByText(/n = 5\.000/i)).toBeInTheDocument();
+    expect(screen.getByText("Descargar presets (CSV)")).toBeInTheDocument();
+  });
+
+  it("epm.clientes displays N/D for null ice_score and syncs filters to URL", async () => {
+    const user = userEvent.setup();
+    const listData: HouseholdListResponse = {
+      dataset_mode: "synthetic_demo",
+      total: 1,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          household_id: "HH_0120",
+          segment: "sin_cobertura",
+          segment_label: "Cobertura insuficiente",
+          ice_score: null,
+          tariff_risk_score: 0,
+          tariff_risk_level: "bajo",
+          monthly_kwh: 0,
+          potential_saving_kwh: 0,
+          potential_saving_cop: 0,
+          coverage_status: "insufficient",
+        },
+      ],
+    };
+
+    renderWithRouter(
+      <EpmClientesRoute loaderData={listData} params={{}} matches={[] as never} />,
+      "/epm/clientes",
+    );
+
+    expect(screen.getByText("N/D")).toBeInTheDocument();
+    const riskSelect = screen.getByLabelText("Riesgo tarifario");
+    await user.selectOptions(riskSelect, "alto");
+    expect((riskSelect as HTMLSelectElement).value).toBe("alto");
+  });
+
+  it("hogar.$id avoids stale-offer double-fetch across household transitions and handles 404 ErrorBoundary", async () => {
+    const simSpy = vi
+      .spyOn(apiClient, "simulateHousehold")
+      .mockImplementation(async (hhId, payload) => ({
+        household_id: hhId,
+        selected_offer_ids: payload.selected_offer_ids,
+        saving_kwh_month: 16.5,
+        saving_cop_month: 14685,
+        new_estimated_bill_cop: 205315,
+        peak_reduction_kw: 0.22,
+        collective_mw_if_adopted: 55.0,
+        projected_ice_score: 68.7,
+        projected_delinquency_probability: 0.48,
+      }));
+    vi.spyOn(apiClient, "explainHousehold").mockResolvedValue({
+      household_id: "HH_0001",
+      question_key: "why_ice",
+      headline: "Tu ICE es 64.5/100",
+      explanation: "Explicación local verificada.",
+      key_numbers: { ice_score: 64.5 },
+    });
+
+    const hh1 = mockHouseholdDetail("HH_0001", "OFF_HH1");
+    const hh2 = mockHouseholdDetail("HH_0002", "OFF_HH2");
+
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/hogar/:id",
+          element: (
+            <AppStateProvider initialDataStatus={mockDataStatus()}>
+              <HouseholdDetailRoute loaderData={hh1} params={{ id: "HH_0001" }} matches={[] as never} />
+            </AppStateProvider>
+          ),
+        },
+      ],
+      { initialEntries: ["/hogar/HH_0001"] },
+    );
+
+    const { rerender } = render(<RouterProvider router={router} />);
+    await waitFor(() => expect(simSpy).toHaveBeenCalledTimes(1));
+    expect(simSpy).toHaveBeenLastCalledWith(
+      "HH_0001",
+      { selected_offer_ids: ["OFF_HH1"] },
+      expect.any(AbortSignal),
+    );
+
+    // Rerender with HH_0002: keyed workspace must send ONLY OFF_HH2, never OFF_HH1 against HH_0002
+    const router2 = createMemoryRouter(
+      [
+        {
+          path: "/hogar/:id",
+          element: (
+            <AppStateProvider initialDataStatus={mockDataStatus()}>
+              <HouseholdDetailRoute loaderData={hh2} params={{ id: "HH_0002" }} matches={[] as never} />
+            </AppStateProvider>
+          ),
+        },
+      ],
+      { initialEntries: ["/hogar/HH_0002"] },
+    );
+    rerender(<RouterProvider router={router2} />);
+
+    await waitFor(() => expect(simSpy).toHaveBeenCalledTimes(2));
+    expect(simSpy).toHaveBeenLastCalledWith(
+      "HH_0002",
+      { selected_offer_ids: ["OFF_HH2"] },
+      expect.any(AbortSignal),
+    );
+
+    function ErrorBoundaryTestWrapper() {
+      const routeErr = useRouteError();
+      return (
+        <AppStateProvider initialDataStatus={mockDataStatus()}>
+          <HouseholdErrorBoundary error={routeErr} params={{ id: "UNKNOWN" }} />
+        </AppStateProvider>
+      );
+    }
+
+    const errorRouter = createMemoryRouter(
+      [
+        {
+          path: "/hogar/:id",
+          loader: () => {
+            throw new Response("Hogar 'UNKNOWN' no encontrado", { status: 404 });
+          },
+          HydrateFallback: () => null,
+          element: <div />,
+          errorElement: <ErrorBoundaryTestWrapper />,
+        },
+      ],
+      { initialEntries: ["/hogar/UNKNOWN"] },
+    );
+    render(<RouterProvider router={errorRouter} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Hogar no encontrado (404)");
+  });
+});

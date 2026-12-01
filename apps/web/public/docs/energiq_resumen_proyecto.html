@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EnergiQ — Guía Técnica y Metodológica (Grupo EPM)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --canvas: #f7f9f8;
+        --surface: #ffffff;
+        --border: #dce4e0;
+        --epm-primary: #007934;
+        --epm-deep: #1f5e43;
+        --ink: #14201a;
+        --muted: #52635b;
+      }
+      body {
+        margin: 0;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+        background: var(--canvas);
+        color: var(--ink);
+        line-height: 1.6;
+      }
+      main {
+        max-width: 860px;
+        margin: 2rem auto;
+        padding: 2rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+      }
+      h1, h2 {
+        color: var(--epm-deep);
+        line-height: 1.2;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 1.75rem;
+      }
+      h2 {
+        margin-top: 1.75rem;
+        font-size: 1.15rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 0.4rem;
+      }
+      p, li {
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      strong {
+        color: var(--ink);
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        background: #e9f5ee;
+        color: var(--epm-deep);
+        font-size: 0.78rem;
+        font-weight: 700;
+        margin-bottom: 0.75rem;
+      }
+      code {
+        background: #eff4f1;
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+        color: var(--epm-deep);
+        font-size: 0.88em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="badge">Hackatón Innóvate Grupo EPM 2026 · Documento Local Autocontenido</span>
+      <h1>EnergiQ — Del Medidor a la Acción</h1>
+      <p>
+        EnergiQ es una plataforma analítica local diseñada para transformar lecturas horarias AMI,
+        facturación y cuentas residenciales en decisiones trazables para analistas de EPM y hogares,
+        cumpliendo estrictamente el manejo confidencial y local de los datos (Sección 13).
+      </p>
+
+      <h2>1. Índice de Comportamiento Energético (ICE 0–100)</h2>
+      <ul>
+        <li>
+          <strong>4 subíndices explicables relativos a pares:</strong> Forma de curva y punta
+          (<code>curva_punta</code>, 35%), Estabilidad diaria y anomalías MAD
+          (<code>estabilidad</code>, 25%), Carga base nocturna P10 00:00–05:00
+          (<code>carga_base</code>, 25%) y Calidad eléctrica opcional
+          (<code>calidad_electrica</code>, 15%).
+        </li>
+        <li>
+          <strong>Invarianza al tamaño:</strong> Ningún subíndice penaliza el volumen total en kWh ni
+          el tamaño del hogar; se evalúa la forma horaria normalizada.
+        </li>
+        <li>
+          <strong>Renormalización automática:</strong> Si el dataset no incluye potencia reactiva ni
+          voltaje, <code>calidad_electrica</code> se desactiva y los tres subíndices restantes se
+          renormalizan exactamente a <code>1.0</code>.
+        </li>
+        <li>
+          <strong>Auditoría de sensibilidad:</strong> Correlación de rangos Spearman (&rho;),
+          desplazamiento medio y acuerdo Top-20 comparando esquema Base, Pesos Iguales y
+          Entropía/Varianza.
+        </li>
+      </ul>
+
+      <h2>2. Separación estricta del Riesgo Tarifario</h2>
+      <p>
+        El riesgo tarifario (<code>tariff_risk_score</code> y <code>tariff_risk_level</code>) opera
+        en un eje independiente del ICE. Nunca mezcla mora ni vulnerabilidad económica dentro del
+        desempeño eléctrico del hogar; su propósito es activar acompañamiento preventivo ante
+        escenarios de incremento tarifario.
+      </p>
+
+      <h2>3. Usos Finales en 2 Capas Verificables</h2>
+      <ul>
+        <li>
+          <strong>Capa 1 (Medida AMI = 100%):</strong> Carga base 24h, bloque diurno, pico
+          vespertino-nocturno y componente reactiva o picos. Es la única capa usada por los modelos
+          y el simulador El Niño.
+        </li>
+        <li>
+          <strong>Capa 2 (Proxy orientativo):</strong> Rangos porcentuales por categoría de uso
+          etiquetados explícitamente como <em>&ldquo;Estimación orientativa sin submedición&rdquo;</em>.
+        </li>
+      </ul>
+
+      <h2>4. Simulación El Niño y Privacidad Local</h2>
+      <ul>
+        <li>
+          <strong>Unidades exactas:</strong> Potencia evitada en punta en <code>MW = kW / 1.000</code>
+          y energía ahorrada en <code>GWh = kWh / 1.000.000</code>, distinguiendo siempre potencial
+          simulado de ahorro observado.
+        </li>
+        <li>
+          <strong>Privacidad (Sec. 13):</strong> Los datos crudos en <code>data/raw/</code> nunca se
+          versionan, no se envían a APIs externas ni LLMs en la nube, y el explicador narrativo es
+          100% determinista local.
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>

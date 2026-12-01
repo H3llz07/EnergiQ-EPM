@@ -1,0 +1,148 @@
+import { Check, Sun } from "lucide-react";
+import type {
+  HouseholdDetailResponse,
+  HouseholdSimulationResponse,
+} from "~/lib/api/client";
+import { getPeakWindowMeta } from "~/lib/chart-helpers";
+import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
+
+interface ReliefPlanSimulatorProps {
+  household: HouseholdDetailResponse;
+  selectedOfferIds: string[];
+  simResult: HouseholdSimulationResponse | null;
+  onToggleOffer: (offerId: string) => void;
+}
+
+export function ReliefPlanSimulator({
+  household,
+  selectedOfferIds,
+  simResult,
+  onToggleOffer,
+}: ReliefPlanSimulatorProps) {
+  const { peakWindowText } = getPeakWindowMeta(household.peak_hours);
+
+  return (
+    <section
+      id="simulador-acciones"
+      className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)] print-break-avoid"
+    >
+      <div>
+        <h2 className="text-base sm:text-lg font-bold text-ink">
+          Tu plan de alivio mensual (hasta 3 acciones priorizadas)
+        </h2>
+        <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
+          Activa o desactiva acciones según las señales de tu hogar para simular tu nueva factura y
+          aporte ante El Niño.
+        </p>
+      </div>
+
+      <div className="grid sm:grid-cols-3 gap-3 rounded-xl bg-canvas border border-border-epm p-4">
+        <div>
+          <p className="text-xs text-ink-muted">Alivio estimado / mes</p>
+          <p className="mt-1 text-xl font-bold text-epm-primary tabular-nums">
+            {simResult ? formatCop(simResult.saving_cop_month) : "—"}
+          </p>
+          <p className="text-xs text-ink-muted tabular-nums">
+            {simResult
+              ? `Nueva factura ≈ ${formatCop(simResult.new_estimated_bill_cop)}`
+              : "Calculando..."}
+          </p>
+        </div>
+
+        <div className="sm:border-s sm:border-border-epm sm:ps-3">
+          <p className="text-xs text-ink-muted">Mejora proyectada</p>
+          <p className="mt-1 text-xl font-bold text-ink tabular-nums">
+            {simResult
+              ? `ICE ${formatDec1(simResult.projected_ice_score ?? household.ice_score)}`
+              : "—"}
+          </p>
+          <p className="text-xs text-ink-muted tabular-nums">
+            {simResult
+              ? `Riesgo mora ≈ ${formatDec1((simResult.projected_delinquency_probability ?? 0) * 100)}%`
+              : `Ventana ${peakWindowText}`}
+          </p>
+        </div>
+
+        <div className="sm:border-s sm:border-border-epm sm:ps-3">
+          <p className="text-xs font-medium text-[#7A5600] flex items-center gap-1">
+            <Sun className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Aporte colectivo El Niño</span>
+          </p>
+          <p className="mt-1 text-xl font-bold text-ink tabular-nums">
+            {simResult ? `${formatDec1(simResult.collective_mw_if_adopted)} MW` : "—"}
+          </p>
+          <p className="text-[11px] text-ink-muted tabular-nums">
+            {simResult ? `${formatDec2(simResult.peak_reduction_kw)} kW en punta` : "Cohorte EPM"}
+          </p>
+        </div>
+      </div>
+
+      {household.recommendations.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border-epm bg-canvas p-5 text-center text-xs text-ink-muted">
+          Este hogar no registra recomendaciones activas porque su cobertura horaria es insuficiente
+          o su consumo medido es nulo.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {household.recommendations.map((action) => {
+            const checked = selectedOfferIds.includes(action.offer_id);
+            return (
+              <label
+                key={action.offer_id}
+                className={`flex items-start gap-3.5 rounded-xl border p-4 cursor-pointer transition-colors duration-150 ${
+                  checked
+                    ? "border-epm-primary bg-epm-tint/35"
+                    : "border-border-epm bg-surface hover:bg-canvas"
+                }`}
+              >
+                <span className="pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onToggleOffer(action.offer_id)}
+                    className="peer sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`size-5 rounded-md border flex items-center justify-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-epm-primary ${
+                      checked
+                        ? "bg-epm-primary border-epm-primary text-white"
+                        : "bg-surface border-[#B7C7BF]"
+                    }`}
+                  >
+                    {checked && <Check className="size-3.5" strokeWidth={2.6} />}
+                  </span>
+                </span>
+                <span className="flex-1 min-w-0 space-y-1.5">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-ink">{action.title}</span>
+                    <span className="text-xs font-bold text-epm-primary tabular-nums whitespace-nowrap">
+                      {formatDec1(action.saving_kwh_month)} kWh ·{" "}
+                      {formatCop(action.saving_cop_month)}/mes
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {action.trigger_signal_label && (
+                      <span className="rounded-full bg-subtle text-epm-deep px-2 py-0.5 font-semibold">
+                        {action.trigger_signal_label}
+                      </span>
+                    )}
+                    <span className="rounded-full bg-canvas border border-border-epm px-2 py-0.5 font-medium text-ink-muted tabular-nums">
+                      {action.estimated_cost_cop === 0
+                        ? "Sin costo inicial"
+                        : `Inversión ref. ${formatCop(action.estimated_cost_cop)}`}
+                    </span>
+                  </span>
+                  <span className="block text-xs text-ink-muted leading-relaxed">
+                    {action.description}
+                  </span>
+                  <span className="block text-[11px] text-epm-deep">{action.rule_reason}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
