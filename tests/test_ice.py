@@ -1,0 +1,104 @@
+import polars as pl
+import pytest
+
+from energiq.analytics.ice import BASE_ICE_WEIGHTS, compute_ice_scores
+
+
+def _sample_features(with_quality: bool = True) -> pl.DataFrame:
+    rows: list[dict[str, object]] = []
+    for i in range(24):
+        frac = i / 23.0
+        rows.append(
+            {
+                "household_id": f"HH_{i + 1:04d}",
+                "hours_observed": 240,
+                "days_observed": 10,
+                "coverage_status": "sufficient",
+                "total_kwh": 120.0 + i * 10.0,
+                "monthly_kwh": 360.0 + i * 30.0,
+                "peak_share": 0.14 + frac * 0.28,
+                "load_factor": 0.65 - frac * 0.30,
+                "night_base_ratio": 0.25 + ((i % 6) / 5.0) * 0.55,
+                "volatility_cv": 0.20 + ((i % 5) / 4.0) * 0.65,
+                "anomaly_count": i % 4,
+                "anomaly_rate": (i % 4) / 240.0,
+                "power_factor_mean": (0.97 - frac * 0.12) if with_quality else None,
+                "voltage_deviation_pct": (0.8 + frac * 3.5) if with_quality else None,
+            }
+        )
+    # Add 1 insufficient household
+    rows.append(
+        {
+            "household_id": "HH_INSUFF",
+            "hours_observed": 24,
+            "days_observed": 1,
+            "coverage_status": "insufficient",
+            "total_kwh": 0.0,
+            "monthly_kwh": 0.0,
+            "peak_share": 0.0,
+            "load_factor": 0.0,
+            "night_base_ratio": 0.0,
+            "volatility_cv": 0.0,
+            "anomaly_count": 0,
+            "anomaly_rate": 0.0,
+            "power_factor_mean": None,
+            "voltage_deviation_pct": None,
+        }
+    )
+    return pl.DataFrame(rows)
+
+
+def test_ice_ranges_weights_and_spearman_sensitivity() -> None:
+    feats = _sample_features(with_quality=True)
+    result = compute_ice_scores(feats)
+
+    assert result.has_power_quality is True
+    assert result.active_subindices == list(BASE_ICE_WEIGHTS.keys())
+    assert sum(result.active_weights.values()) == pytest.approx(1.0, abs=1e-9)
+
+    sufficient = result.scores.filter(pl.col("coverage_status") == "sufficient")
+    assert sufficient["ice_score"].min() >= 0.0
+    assert sufficient["ice_score"].max() <= 100.0
+    for col in ("curva_punta", "estabilidad", "carga_base", "calidad_electrica"):
+        assert sufficient[col].min() >= 0.0
+        assert sufficient[col].max() <= 100.0
+        assert sufficient[col].is_nan().sum() == 0
+
+    assert len(result.sensitivity) == 3
+    base_row = result.sensitivity[0]
+    assert base_row["spearman_rho"] == pytest.approx(1.0, abs=1e-6)
+    assert base_row["mean_rank_shift"] == pytest.approx(0.0, abs=1e-6)
+    assert base_row["top_20_agreement"] == pytest.approx(1.0, abs=1e-6)
+    for row in result.sensitivity:
+        assert -1.0 <= row["spearman_rho"] <= 1.0
+        assert 0.0 <= row["top_20_agreement"] <= 1.0
+
+
+def test_ice_disables_power_quality_and_renormalizes_weights() -> None:
+    feats = _sample_features(with_quality=False)
+    result = compute_ice_scores(feats)
+
+    assert result.has_power_quality is False
+    assert result.active_subindices == ["curva_punta", "estabilidad", "carga_base"]
+    assert "calidad_electrica" not in result.active_weights
+    assert sum(result.active_weights.values()) == pytest.approx(1.0, abs=1e-9)
+    assert result.active_weights["curva_punta"] == pytest.approx(0.35 / 0.85, abs=1e-6)
+    assert result.scores["calidad_electrica"].is_null().all()
+
+
+def test_ice_is_strictly_size_invariant() -> None:
+    feats = _sample_features(with_quality=True)
+    scaled = feats.with_columns(
+        (pl.col("total_kwh") * 3.0).alias("total_kwh"),
+        (pl.col("monthly_kwh") * 3.0).alias("monthly_kwh"),
+    )
+
+    res_a = compute_ice_scores(feats).scores.sort("household_id")
+    res_b = compute_ice_scores(scaled).scores.sort("household_id")
+
+    insuff_a = res_a.filter(pl.col("coverage_status") != "sufficient")
+    assert insuff_a["ice_score"].is_null().all()
+
+    suff_a = res_a.filter(pl.col("coverage_status") == "sufficient")["ice_score"].to_list()
+    suff_b = res_b.filter(pl.col("coverage_status") == "sufficient")["ice_score"].to_list()
+    assert suff_a == pytest.approx(suff_b, abs=1e-6)
