@@ -1,0 +1,34 @@
+# Data & artifacts (never commit raw EPM data)
+data/raw/*
+!data/raw/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
+data/processed/*.parquet
+data/processed/*.json
+!data/processed/.gitkeep
+outputs/*.csv
+!outputs/.gitkeep
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.ipynb_checkpoints/
+
+# Node / Web
+apps/web/node_modules/
+apps/web/build/
+apps/web/.react-router/
+.pnpm-store/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editors
+.DS_Store
+Thumbs.db

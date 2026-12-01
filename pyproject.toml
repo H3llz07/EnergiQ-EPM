@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "energiq"
+version = "0.1.0"
+description = "EnergiQ — Plataforma local de inteligencia del comportamiento energetico (Hackaton Innovate Grupo EPM 2026)"
+readme = "QUICKGUIDE.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.0",
+    "polars>=1.12",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "pyyaml>=6.0",
+    "scikit-learn>=1.5",
+    "scipy>=1.14",
+    "typer>=0.12",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "jupyter>=1.1",
+    "nbconvert>=7.16",
+    "pytest>=8.3",
+    "ruff>=0.7",
+]
+
+[project.scripts]
+energiq = "energiq.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/energiq"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]

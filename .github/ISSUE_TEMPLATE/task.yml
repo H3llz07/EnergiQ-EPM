@@ -1,0 +1,29 @@
+name: Tarea EnergiQ
+description: Crear una tarea acotada por bloque (Bloque A o Bloque B) y Wave
+title: "[EQ-XX] "
+labels: ["wave-1-parallel"]
+body:
+  - type: dropdown
+    id: block
+    attributes:
+      label: Bloque / Responsable
+      options:
+        - "Bloque A — Jhonatan (@JhonatanM2005)"
+        - "Bloque B — Julian (@H3llz07)"
+        - "Compartido (Integración / EPM Real)"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Objetivo y archivos esperados
+      description: Lista las rutas exactas y contratos que toca este Issue.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación (TDD y verificación)
+      description: Qué pruebas deben pasar antes de habilitar auto-merge.
+    validations:
+      required: true

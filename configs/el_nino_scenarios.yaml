@@ -1,0 +1,22 @@
+# Provisional El Niño flexibility and tariff exposure simulation parameters
+provisional: true
+peak_hours: [18, 19, 20]
+tariff_cop_per_kwh: 890
+horizon_months: 6
+cohort_scale_households: 250000
+presets:
+  conservador:
+    label: "Conservador"
+    adoption_rate: 0.15
+    peak_shift_pct: 0.12
+    tariff_increase_pct: 0.10
+  base:
+    label: "Base"
+    adoption_rate: 0.30
+    peak_shift_pct: 0.22
+    tariff_increase_pct: 0.15
+  ambicioso:
+    label: "Ambicioso"
+    adoption_rate: 0.50
+    peak_shift_pct: 0.32
+    tariff_increase_pct: 0.22

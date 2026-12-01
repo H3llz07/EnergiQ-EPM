@@ -1,0 +1,14 @@
+.git/
+.venv/
+data/raw/
+data/interim/
+apps/web/node_modules/
+apps/web/build/
+apps/web/.react-router/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example

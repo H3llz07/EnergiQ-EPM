@@ -1,0 +1,58 @@
+# Provisional Colombian residential efficiency & flexibility portfolio (validate against EPM catalog on Tuesday)
+provisional: true
+tariff_cop_per_kwh: 890
+offers:
+  - id: "OFF_PEAK_SHIFT"
+    title: "Desplazamiento de cargas de lavado y planchado fuera de punta"
+    category: "flexibilidad"
+    description: "Trasladar ciclos de alto consumo fuera de la ventana 18:00–21:00 hacia horas valle."
+    eligibility_rule: "pico_nocturno_high"
+    saving_kwh_pct_min: 0.04
+    saving_kwh_pct_max: 0.08
+    peak_shift_pct: 0.22
+    estimated_cost_cop: 0
+  - id: "OFF_STANDBY_AUDIT"
+    title: "Control de consumo fantasma y carga base nocturna"
+    category: "eficiencia"
+    description: "Uso de regletas inteligentes o desconexión nocturna de equipos en espera (00:00–05:00)."
+    eligibility_rule: "carga_base_high"
+    saving_kwh_pct_min: 0.05
+    saving_kwh_pct_max: 0.10
+    peak_shift_pct: 0.06
+    estimated_cost_cop: 95000
+  - id: "OFF_COOLING_SEAL"
+    title: "Mantenimiento y ajuste térmico de refrigeración"
+    category: "eficiencia"
+    description: "Limpieza de serpentín, revisión de empaques y ajuste de termostato en nevera."
+    eligibility_rule: "carga_base_high"
+    saving_kwh_pct_min: 0.06
+    saving_kwh_pct_max: 0.11
+    peak_shift_pct: 0.08
+    estimated_cost_cop: 45000
+  - id: "OFF_LED_UPGRADE"
+    title: "Migración integral a iluminación LED de alta eficacia"
+    category: "eficiencia"
+    description: "Reemplazo de luminarias halógenas o fluorescentes en zonas de uso nocturno."
+    eligibility_rule: "pico_nocturno_high"
+    saving_kwh_pct_min: 0.04
+    saving_kwh_pct_max: 0.07
+    peak_shift_pct: 0.12
+    estimated_cost_cop: 120000
+  - id: "OFF_REACTIVE_CHECK"
+    title: "Revisión de factor de potencia y cargas motoras"
+    category: "calidad_electrica"
+    description: "Inspección de electrodomésticos con alto componente reactivo o variaciones de tensión."
+    eligibility_rule: "calidad_electrica_low"
+    saving_kwh_pct_min: 0.03
+    saving_kwh_pct_max: 0.06
+    peak_shift_pct: 0.05
+    estimated_cost_cop: 60000
+  - id: "OFF_TARIFF_SHIELD"
+    title: "Plan de acompañamiento preventivo ante alza tarifaria"
+    category: "proteccion_tarifaria"
+    description: "Alertas tempranas de umbral semanal y asesoría personalizada para contener la factura."
+    eligibility_rule: "tariff_risk_elevated"
+    saving_kwh_pct_min: 0.04
+    saving_kwh_pct_max: 0.09
+    peak_shift_pct: 0.10
+    estimated_cost_cop: 0

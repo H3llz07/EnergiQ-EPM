@@ -1,0 +1,30 @@
+# Layer 2 orientative 5 residential end-use signal ranges aligned with EPM NILM guide
+# NEVER treated as direct appliance sub-metering ("Son señales, no certezas").
+provisional: true
+methodology_note: "Estimación orientativa sin submedición: traduce las 5 señales horarias del medidor (carga base, picos breves, carga reactiva, noche y exportación solar) a rangos y pesos aproximados."
+categories:
+  - key: "refrigeracion_standby"
+    label: "Nevera y aparatos en espera (carga base 24h)"
+    driver_block: "carga_base"
+    min_pct: 20
+    max_pct: 38
+  - key: "ducha_picos_cortos"
+    label: "Ducha eléctrica y equipos de pico breve"
+    driver_block: "picos_cortos"
+    min_pct: 10
+    max_pct: 26
+  - key: "lavadora_motores_reactiva"
+    label: "Lavadora y motores (firma reactiva)"
+    driver_block: "reactiva_motora"
+    min_pct: 8
+    max_pct: 20
+  - key: "iluminacion_entretenimiento"
+    label: "Iluminación, TV y uso nocturno"
+    driver_block: "pico_nocturno"
+    min_pct: 16
+    max_pct: 34
+  - key: "paneles_solares"
+    label: "Autogeneración / exportación solar diurna"
+    driver_block: "solar_exportacion"
+    min_pct: 0
+    max_pct: 25

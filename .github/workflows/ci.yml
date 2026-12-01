@@ -1,0 +1,70 @@
+name: EnergiQ CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hooks-and-lint:
+    name: hooks-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run lightweight hook tests
+        run: node --test .agents/hooks/repo-rules.test.mjs
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python deps and run ruff check + format check
+        run: |
+          uv sync --frozen --python 3.12
+          uv run ruff check src apps tests
+          uv run ruff format --check src apps tests
+
+  python-tests:
+    name: python-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Run pytest
+        run: |
+          uv sync --frozen --python 3.12
+          uv run pytest -v
+
+  web-typecheck-and-openapi:
+    name: web-typecheck-and-openapi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Verify OpenAPI export has no drift
+        run: |
+          uv sync --frozen --python 3.12
+          uv run python scripts/export_openapi.py
+          git diff --exit-code apps/api/openapi.json
+      - name: Setup pnpm and verify web
+        if: hashFiles('apps/web/package.json') != ''
+        run: |
+          corepack enable
+          pnpm --dir apps/web install --frozen-lockfile
+          node scripts/check_openapi_drift.mjs
+          pnpm --dir apps/web run typecheck
+          pnpm --dir apps/web run test
+          pnpm --dir apps/web run build
