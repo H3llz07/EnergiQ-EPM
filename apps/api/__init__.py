@@ -1,0 +1,1 @@
+"""EnergiQ FastAPI serving application."""

@@ -1,0 +1,1880 @@
+{
+  "components": {
+    "schemas": {
+      "AnomalyEvent": {
+        "properties": {
+          "expected_kwh": {
+            "title": "Expected Kwh",
+            "type": "number"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "observed_kwh": {
+            "title": "Observed Kwh",
+            "type": "number"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "z_score": {
+            "title": "Z Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "timestamp",
+          "hour",
+          "observed_kwh",
+          "expected_kwh",
+          "z_score",
+          "reason"
+        ],
+        "title": "AnomalyEvent",
+        "type": "object"
+      },
+      "DataStatusResponse": {
+        "properties": {
+          "active_subindices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Subindices",
+            "type": "array"
+          },
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "avg_nilm_coherence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Nilm Coherence"
+          },
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "has_power_quality": {
+            "title": "Has Power Quality",
+            "type": "boolean"
+          },
+          "insufficient_households": {
+            "title": "Insufficient Households",
+            "type": "integer"
+          },
+          "payment_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentModelSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peer_stratification_used": {
+            "default": false,
+            "title": "Peer Stratification Used",
+            "type": "boolean"
+          },
+          "sensitivity": {
+            "items": {
+              "$ref": "#/components/schemas/WeightSensitivityRow"
+            },
+            "title": "Sensitivity",
+            "type": "array"
+          },
+          "silhouette_rows": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentSilhouetteRow"
+            },
+            "title": "Silhouette Rows",
+            "type": "array"
+          },
+          "silhouette_sweep": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Silhouette Sweep",
+            "type": "object"
+          },
+          "sufficient_households": {
+            "title": "Sufficient Households",
+            "type": "integer"
+          },
+          "temporal_coverage_days": {
+            "title": "Temporal Coverage Days",
+            "type": "integer"
+          },
+          "total_households": {
+            "title": "Total Households",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "total_households",
+          "sufficient_households",
+          "insufficient_households",
+          "temporal_coverage_days",
+          "active_subindices",
+          "has_power_quality",
+          "sensitivity",
+          "silhouette_rows",
+          "assumptions",
+          "generated_at"
+        ],
+        "title": "DataStatusResponse",
+        "type": "object"
+      },
+      "ElNinoSegmentContribution": {
+        "properties": {
+          "avoided_peak_mw": {
+            "title": "Avoided Peak Mw",
+            "type": "number"
+          },
+          "households_count": {
+            "title": "Households Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "share_pct": {
+            "title": "Share Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "segment",
+          "label",
+          "households_count",
+          "avoided_peak_mw",
+          "share_pct"
+        ],
+        "title": "ElNinoSegmentContribution",
+        "type": "object"
+      },
+      "ElNinoSimulateRequest": {
+        "properties": {
+          "adoption_rate": {
+            "default": 0.3,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Adoption Rate",
+            "type": "number"
+          },
+          "horizon_months": {
+            "default": 6,
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "Horizon Months",
+            "type": "integer"
+          },
+          "peak_shift_pct": {
+            "default": 0.22,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Peak Shift Pct",
+            "type": "number"
+          },
+          "preset": {
+            "default": "base",
+            "enum": [
+              "conservador",
+              "base",
+              "ambicioso",
+              "personalizado"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "tariff_increase_pct": {
+            "default": 0.15,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tariff Increase Pct",
+            "type": "number"
+          }
+        },
+        "title": "ElNinoSimulateRequest",
+        "type": "object"
+      },
+      "ElNinoSimulationResponse": {
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "cohort_avoided_peak_mw": {
+            "title": "Cohort Avoided Peak Mw",
+            "type": "number"
+          },
+          "cohort_saved_gwh": {
+            "title": "Cohort Saved Gwh",
+            "type": "number"
+          },
+          "cohort_scale_households": {
+            "title": "Cohort Scale Households",
+            "type": "integer"
+          },
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "equivalent_peak_homes": {
+            "default": 0,
+            "title": "Equivalent Peak Homes",
+            "type": "integer"
+          },
+          "hourly_curve": {
+            "items": {
+              "$ref": "#/components/schemas/HourlyElNinoPoint"
+            },
+            "title": "Hourly Curve",
+            "type": "array"
+          },
+          "peak_hours": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Peak Hours",
+            "type": "array"
+          },
+          "preset": {
+            "title": "Preset",
+            "type": "string"
+          },
+          "projected_high_risk_households": {
+            "title": "Projected High Risk Households",
+            "type": "integer"
+          },
+          "protected_households_from_mora": {
+            "default": 0,
+            "title": "Protected Households From Mora",
+            "type": "integer"
+          },
+          "sample_avoided_peak_mw": {
+            "title": "Sample Avoided Peak Mw",
+            "type": "number"
+          },
+          "sample_households": {
+            "default": 0,
+            "title": "Sample Households",
+            "type": "integer"
+          },
+          "sample_saved_gwh": {
+            "title": "Sample Saved Gwh",
+            "type": "number"
+          },
+          "segment_contributions": {
+            "items": {
+              "$ref": "#/components/schemas/ElNinoSegmentContribution"
+            },
+            "title": "Segment Contributions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "preset",
+          "sample_avoided_peak_mw",
+          "sample_saved_gwh",
+          "cohort_scale_households",
+          "cohort_avoided_peak_mw",
+          "cohort_saved_gwh",
+          "projected_high_risk_households",
+          "peak_hours",
+          "hourly_curve",
+          "assumptions"
+        ],
+        "title": "ElNinoSimulationResponse",
+        "type": "object"
+      },
+      "EndUseLayer1": {
+        "properties": {
+          "bloque_diurno_pct": {
+            "title": "Bloque Diurno Pct",
+            "type": "number"
+          },
+          "carga_base_pct": {
+            "title": "Carga Base Pct",
+            "type": "number"
+          },
+          "componente_reactiva_o_picos_pct": {
+            "title": "Componente Reactiva O Picos Pct",
+            "type": "number"
+          },
+          "pico_nocturno_pct": {
+            "title": "Pico Nocturno Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "carga_base_pct",
+          "bloque_diurno_pct",
+          "pico_nocturno_pct",
+          "componente_reactiva_o_picos_pct"
+        ],
+        "title": "EndUseLayer1",
+        "type": "object"
+      },
+      "EndUseLayer2Range": {
+        "properties": {
+          "estimated_cop_max": {
+            "default": 0,
+            "title": "Estimated Cop Max",
+            "type": "integer"
+          },
+          "estimated_cop_min": {
+            "default": 0,
+            "title": "Estimated Cop Min",
+            "type": "integer"
+          },
+          "is_orientative_proxy": {
+            "default": true,
+            "title": "Is Orientative Proxy",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_pct": {
+            "title": "Max Pct",
+            "type": "integer"
+          },
+          "min_pct": {
+            "title": "Min Pct",
+            "type": "integer"
+          },
+          "signal_status": {
+            "default": "moderada",
+            "title": "Signal Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "min_pct",
+          "max_pct"
+        ],
+        "title": "EndUseLayer2Range",
+        "type": "object"
+      },
+      "EndUsesTwoLayers": {
+        "properties": {
+          "coherence_score": {
+            "default": 0.0,
+            "title": "Coherence Score",
+            "type": "number"
+          },
+          "layer_1_measured": {
+            "$ref": "#/components/schemas/EndUseLayer1"
+          },
+          "layer_2_orientative": {
+            "items": {
+              "$ref": "#/components/schemas/EndUseLayer2Range"
+            },
+            "title": "Layer 2 Orientative",
+            "type": "array"
+          },
+          "methodology_note": {
+            "title": "Methodology Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer_1_measured",
+          "layer_2_orientative",
+          "methodology_note"
+        ],
+        "title": "EndUsesTwoLayers",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "HourlyCurvePoint": {
+        "properties": {
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "hour_label": {
+            "title": "Hour Label",
+            "type": "string"
+          },
+          "household_kwh": {
+            "title": "Household Kwh",
+            "type": "number"
+          },
+          "is_anomaly": {
+            "default": false,
+            "title": "Is Anomaly",
+            "type": "boolean"
+          },
+          "segment_avg_kwh": {
+            "title": "Segment Avg Kwh",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hour",
+          "hour_label",
+          "household_kwh",
+          "segment_avg_kwh"
+        ],
+        "title": "HourlyCurvePoint",
+        "type": "object"
+      },
+      "HourlyElNinoPoint": {
+        "properties": {
+          "baseline_kw": {
+            "title": "Baseline Kw",
+            "type": "number"
+          },
+          "flexible_kw": {
+            "title": "Flexible Kw",
+            "type": "number"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "hour_label": {
+            "title": "Hour Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hour",
+          "hour_label",
+          "baseline_kw",
+          "flexible_kw"
+        ],
+        "title": "HourlyElNinoPoint",
+        "type": "object"
+      },
+      "HouseholdDetailResponse": {
+        "properties": {
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/AnomalyEvent"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "coverage_status": {
+            "title": "Coverage Status",
+            "type": "string"
+          },
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "end_uses": {
+            "$ref": "#/components/schemas/EndUsesTwoLayers"
+          },
+          "hourly_curve": {
+            "items": {
+              "$ref": "#/components/schemas/HourlyCurvePoint"
+            },
+            "title": "Hourly Curve",
+            "type": "array"
+          },
+          "household_id": {
+            "title": "Household Id",
+            "type": "string"
+          },
+          "ice_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Score"
+          },
+          "monthly_kwh": {
+            "title": "Monthly Kwh",
+            "type": "number"
+          },
+          "peak_hours": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Peak Hours",
+            "type": "array"
+          },
+          "peer_group": {
+            "default": "Portafolio global",
+            "title": "Peer Group",
+            "type": "string"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationItem"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "segment_label": {
+            "title": "Segment Label",
+            "type": "string"
+          },
+          "subindices": {
+            "$ref": "#/components/schemas/IceSubIndices"
+          },
+          "tariff_risk": {
+            "$ref": "#/components/schemas/TariffRiskSummary"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "household_id",
+          "segment",
+          "segment_label",
+          "coverage_status",
+          "subindices",
+          "tariff_risk",
+          "monthly_kwh",
+          "peak_hours",
+          "hourly_curve",
+          "anomalies",
+          "end_uses",
+          "recommendations"
+        ],
+        "title": "HouseholdDetailResponse",
+        "type": "object"
+      },
+      "HouseholdExplainRequest": {
+        "properties": {
+          "question_key": {
+            "anyOf": [
+              {
+                "enum": [
+                  "why_ice",
+                  "why_offers",
+                  "el_nino_impact",
+                  "tariff_shock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Key"
+          },
+          "selected_offer_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Offer Ids",
+            "type": "array"
+          }
+        },
+        "title": "HouseholdExplainRequest",
+        "type": "object"
+      },
+      "HouseholdExplainResponse": {
+        "properties": {
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "household_id": {
+            "title": "Household Id",
+            "type": "string"
+          },
+          "key_numbers": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Key Numbers",
+            "type": "object"
+          },
+          "question_key": {
+            "title": "Question Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "household_id",
+          "question_key",
+          "headline",
+          "explanation",
+          "key_numbers"
+        ],
+        "title": "HouseholdExplainResponse",
+        "type": "object"
+      },
+      "HouseholdListResponse": {
+        "properties": {
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdSummaryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "total",
+          "page",
+          "page_size",
+          "items"
+        ],
+        "title": "HouseholdListResponse",
+        "type": "object"
+      },
+      "HouseholdSimulateRequest": {
+        "properties": {
+          "selected_offer_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Offer Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "selected_offer_ids"
+        ],
+        "title": "HouseholdSimulateRequest",
+        "type": "object"
+      },
+      "HouseholdSimulationResponse": {
+        "properties": {
+          "collective_mw_if_adopted": {
+            "title": "Collective Mw If Adopted",
+            "type": "number"
+          },
+          "household_id": {
+            "title": "Household Id",
+            "type": "string"
+          },
+          "new_estimated_bill_cop": {
+            "title": "New Estimated Bill Cop",
+            "type": "number"
+          },
+          "peak_reduction_kw": {
+            "title": "Peak Reduction Kw",
+            "type": "number"
+          },
+          "projected_delinquency_probability": {
+            "default": 0.0,
+            "title": "Projected Delinquency Probability",
+            "type": "number"
+          },
+          "projected_ice_score": {
+            "default": 0.0,
+            "title": "Projected Ice Score",
+            "type": "number"
+          },
+          "saving_cop_month": {
+            "title": "Saving Cop Month",
+            "type": "number"
+          },
+          "saving_kwh_month": {
+            "title": "Saving Kwh Month",
+            "type": "number"
+          },
+          "selected_offer_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Offer Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "household_id",
+          "selected_offer_ids",
+          "saving_kwh_month",
+          "saving_cop_month",
+          "new_estimated_bill_cop",
+          "peak_reduction_kw",
+          "collective_mw_if_adopted"
+        ],
+        "title": "HouseholdSimulationResponse",
+        "type": "object"
+      },
+      "HouseholdSummaryItem": {
+        "properties": {
+          "coverage_status": {
+            "title": "Coverage Status",
+            "type": "string"
+          },
+          "household_id": {
+            "title": "Household Id",
+            "type": "string"
+          },
+          "ice_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Score"
+          },
+          "monthly_kwh": {
+            "title": "Monthly Kwh",
+            "type": "number"
+          },
+          "potential_saving_cop": {
+            "title": "Potential Saving Cop",
+            "type": "number"
+          },
+          "potential_saving_kwh": {
+            "title": "Potential Saving Kwh",
+            "type": "number"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "segment_label": {
+            "title": "Segment Label",
+            "type": "string"
+          },
+          "tariff_risk_level": {
+            "enum": [
+              "bajo",
+              "medio",
+              "alto"
+            ],
+            "title": "Tariff Risk Level",
+            "type": "string"
+          },
+          "tariff_risk_score": {
+            "title": "Tariff Risk Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "household_id",
+          "segment",
+          "segment_label",
+          "tariff_risk_score",
+          "tariff_risk_level",
+          "monthly_kwh",
+          "potential_saving_kwh",
+          "potential_saving_cop",
+          "coverage_status"
+        ],
+        "title": "HouseholdSummaryItem",
+        "type": "object"
+      },
+      "IceHistogramBin": {
+        "properties": {
+          "bin_label": {
+            "title": "Bin Label",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "max_ice": {
+            "title": "Max Ice",
+            "type": "integer"
+          },
+          "min_ice": {
+            "title": "Min Ice",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bin_label",
+          "min_ice",
+          "max_ice",
+          "count"
+        ],
+        "title": "IceHistogramBin",
+        "type": "object"
+      },
+      "IceSubIndices": {
+        "properties": {
+          "calidad_electrica": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calidad Electrica"
+          },
+          "carga_base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carga Base"
+          },
+          "curva_punta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curva Punta"
+          },
+          "estabilidad": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estabilidad"
+          }
+        },
+        "title": "IceSubIndices",
+        "type": "object"
+      },
+      "PaymentModelFeature": {
+        "properties": {
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "importance"
+        ],
+        "title": "PaymentModelFeature",
+        "type": "object"
+      },
+      "PaymentModelSummary": {
+        "properties": {
+          "brier_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Score"
+          },
+          "cv_folds": {
+            "default": 0,
+            "title": "Cv Folds",
+            "type": "integer"
+          },
+          "model_mode": {
+            "default": "cross_sectional_fallback",
+            "title": "Model Mode",
+            "type": "string"
+          },
+          "model_name": {
+            "default": "heuristic_fallback",
+            "title": "Model Name",
+            "type": "string"
+          },
+          "positive_rate": {
+            "default": 0.0,
+            "title": "Positive Rate",
+            "type": "number"
+          },
+          "pr_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Auc"
+          },
+          "roc_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roc Auc"
+          },
+          "supervised_model_used": {
+            "default": false,
+            "title": "Supervised Model Used",
+            "type": "boolean"
+          },
+          "top_features": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentModelFeature"
+            },
+            "title": "Top Features",
+            "type": "array"
+          }
+        },
+        "title": "PaymentModelSummary",
+        "type": "object"
+      },
+      "PortfolioSummaryResponse": {
+        "properties": {
+          "avg_ice": {
+            "title": "Avg Ice",
+            "type": "number"
+          },
+          "avg_monthly_kwh": {
+            "title": "Avg Monthly Kwh",
+            "type": "number"
+          },
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "high_risk_households": {
+            "title": "High Risk Households",
+            "type": "integer"
+          },
+          "ice_histogram": {
+            "items": {
+              "$ref": "#/components/schemas/IceHistogramBin"
+            },
+            "title": "Ice Histogram",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentSummary"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "tariff_risk_distribution": {
+            "items": {
+              "$ref": "#/components/schemas/RiskDistributionItem"
+            },
+            "title": "Tariff Risk Distribution",
+            "type": "array"
+          },
+          "total_households": {
+            "title": "Total Households",
+            "type": "integer"
+          },
+          "total_potential_saving_cop_month": {
+            "title": "Total Potential Saving Cop Month",
+            "type": "number"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "total_households",
+          "avg_ice",
+          "avg_monthly_kwh",
+          "high_risk_households",
+          "total_potential_saving_cop_month",
+          "ice_histogram",
+          "tariff_risk_distribution",
+          "segments"
+        ],
+        "title": "PortfolioSummaryResponse",
+        "type": "object"
+      },
+      "RecommendationItem": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "estimated_cost_cop": {
+            "title": "Estimated Cost Cop",
+            "type": "integer"
+          },
+          "offer_id": {
+            "title": "Offer Id",
+            "type": "string"
+          },
+          "peak_reduction_kw": {
+            "title": "Peak Reduction Kw",
+            "type": "number"
+          },
+          "projected_ice_delta": {
+            "default": 0.0,
+            "title": "Projected Ice Delta",
+            "type": "number"
+          },
+          "rule_reason": {
+            "title": "Rule Reason",
+            "type": "string"
+          },
+          "saving_cop_month": {
+            "title": "Saving Cop Month",
+            "type": "number"
+          },
+          "saving_kwh_month": {
+            "title": "Saving Kwh Month",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger_signal": {
+            "default": "",
+            "title": "Trigger Signal",
+            "type": "string"
+          },
+          "trigger_signal_label": {
+            "default": "",
+            "title": "Trigger Signal Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offer_id",
+          "title",
+          "category",
+          "description",
+          "saving_kwh_month",
+          "saving_cop_month",
+          "peak_reduction_kw",
+          "estimated_cost_cop",
+          "rule_reason"
+        ],
+        "title": "RecommendationItem",
+        "type": "object"
+      },
+      "RiskDistributionItem": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "risk_level": {
+            "enum": [
+              "bajo",
+              "medio",
+              "alto"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "share_pct": {
+            "title": "Share Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "risk_level",
+          "count",
+          "share_pct"
+        ],
+        "title": "RiskDistributionItem",
+        "type": "object"
+      },
+      "SegmentSilhouetteRow": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "silhouette": {
+            "title": "Silhouette",
+            "type": "number"
+          }
+        },
+        "required": [
+          "segment",
+          "label",
+          "count",
+          "silhouette"
+        ],
+        "title": "SegmentSilhouetteRow",
+        "type": "object"
+      },
+      "SegmentSummary": {
+        "properties": {
+          "avg_ice": {
+            "title": "Avg Ice",
+            "type": "number"
+          },
+          "avg_monthly_kwh": {
+            "title": "Avg Monthly Kwh",
+            "type": "number"
+          },
+          "households_count": {
+            "title": "Households Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "share_pct": {
+            "title": "Share Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "segment",
+          "label",
+          "households_count",
+          "avg_ice",
+          "avg_monthly_kwh",
+          "share_pct"
+        ],
+        "title": "SegmentSummary",
+        "type": "object"
+      },
+      "TariffRiskSummary": {
+        "properties": {
+          "current_bill_cop": {
+            "title": "Current Bill Cop",
+            "type": "number"
+          },
+          "days_overdue": {
+            "title": "Days Overdue",
+            "type": "integer"
+          },
+          "delinquency_probability": {
+            "default": 0.0,
+            "title": "Delinquency Probability",
+            "type": "number"
+          },
+          "level": {
+            "enum": [
+              "bajo",
+              "medio",
+              "alto"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "projected_bill_increase_cop": {
+            "title": "Projected Bill Increase Cop",
+            "type": "number"
+          },
+          "risk_drivers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risk Drivers",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "score",
+          "level",
+          "current_bill_cop",
+          "projected_bill_increase_cop",
+          "days_overdue"
+        ],
+        "title": "TariffRiskSummary",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WeightSensitivityRow": {
+        "properties": {
+          "mean_rank_shift": {
+            "title": "Mean Rank Shift",
+            "type": "number"
+          },
+          "scheme": {
+            "title": "Scheme",
+            "type": "string"
+          },
+          "spearman_rho": {
+            "title": "Spearman Rho",
+            "type": "number"
+          },
+          "top_20_agreement": {
+            "title": "Top 20 Agreement",
+            "type": "number"
+          }
+        },
+        "required": [
+          "scheme",
+          "spearman_rho",
+          "mean_rank_shift",
+          "top_20_agreement"
+        ],
+        "title": "WeightSensitivityRow",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "API analitica local para perfilamiento AMI, ICE y El Nino (Grupo EPM).",
+    "title": "EnergiQ API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/diagnostics/data-status": {
+      "get": {
+        "operationId": "get_data_status_api_diagnostics_data_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Data Status",
+        "tags": [
+          "diagnostics"
+        ]
+      }
+    },
+    "/api/exports/el-nino.csv": {
+      "get": {
+        "operationId": "export_el_nino_csv_api_exports_el_nino_csv_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export El Nino Csv",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/api/exports/ice-table.csv": {
+      "get": {
+        "operationId": "export_ice_table_csv_api_exports_ice_table_csv_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export Ice Table Csv",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/api/households/{household_id}": {
+      "get": {
+        "operationId": "get_household_detail_api_households__household_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "household_id",
+            "required": true,
+            "schema": {
+              "title": "Household Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Household Detail",
+        "tags": [
+          "households"
+        ]
+      }
+    },
+    "/api/households/{household_id}/explain": {
+      "post": {
+        "operationId": "explain_household_api_households__household_id__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "household_id",
+            "required": true,
+            "schema": {
+              "title": "Household Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdExplainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdExplainResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Household",
+        "tags": [
+          "households"
+        ]
+      }
+    },
+    "/api/households/{household_id}/simulate": {
+      "post": {
+        "operationId": "simulate_household_api_households__household_id__simulate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "household_id",
+            "required": true,
+            "schema": {
+              "title": "Household Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdSimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdSimulationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Household",
+        "tags": [
+          "households"
+        ]
+      }
+    },
+    "/api/portfolio/el-nino/simulate": {
+      "post": {
+        "operationId": "simulate_el_nino_portfolio_api_portfolio_el_nino_simulate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElNinoSimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElNinoSimulationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate El Nino Portfolio",
+        "tags": [
+          "el-nino"
+        ]
+      }
+    },
+    "/api/portfolio/households": {
+      "get": {
+        "operationId": "list_households_api_portfolio_households_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "segment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk_level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bajo",
+                    "medio",
+                    "alto"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "ice_score",
+              "enum": [
+                "ice_score",
+                "tariff_risk_score",
+                "monthly_kwh",
+                "potential_saving_cop",
+                "potential_saving_kwh",
+                "household_id"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_dir",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Dir",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Households",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/api/portfolio/summary": {
+      "get": {
+        "operationId": "get_portfolio_summary_api_portfolio_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Portfolio Summary",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "diagnostics"
+        ]
+      }
+    }
+  }
+}

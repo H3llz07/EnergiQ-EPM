@@ -1,0 +1,102 @@
+"""CSV export endpoints for mandatory EnergiQ deliverables (Block B)."""
+
+import csv
+import io
+from collections.abc import Iterator
+
+import polars as pl
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+
+from apps.api.config import settings
+from apps.api.deps import get_config, get_store
+from apps.api.store import ArtifactStore
+from energiq.analytics.simulation import build_el_nino_scenarios_rows
+from energiq.config import EnergiQConfig
+from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
+
+router = APIRouter(tags=["exports"])
+
+
+def _stream_utf8_bom_text(text: str) -> Iterator[bytes]:
+    yield b"\xef\xbb\xbf"
+    clean = text.lstrip("\ufeff")
+    chunk_size = 65_536
+    for idx in range(0, len(clean), chunk_size):
+        yield clean[idx : idx + chunk_size].encode("utf-8")
+
+
+@router.get("/api/exports/ice-table.csv")
+def export_ice_table_csv(store: ArtifactStore = Depends(get_store)) -> StreamingResponse:
+    precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["ice_table"]
+    audit_exists = (store.data_path / ARTIFACT_FILES["audit_metrics"]).exists()
+
+    if store.has_artifacts() or audit_exists:
+        store.assert_dataset_mode_allowed(settings.DATASET_MODE)
+        df = store.load_households_ice()
+        drop_cols = [c for c in ("end_use_layer2_json", "risk_drivers_json") if c in df.columns]
+        csv_text = df.drop(drop_cols).write_csv()
+    elif precomputed.exists() and settings.DATASET_MODE != "synthetic_demo":
+        csv_text = precomputed.read_text(encoding="utf-8")
+    else:
+        raise HTTPException(
+            status_code=503,
+            detail="Artefactos de cartera no disponibles para exportar tabla ICE.",
+        )
+
+    return StreamingResponse(
+        _stream_utf8_bom_text(csv_text),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{OUTPUT_FILES["ice_table"]}"'},
+    )
+
+
+@router.get("/api/exports/el-nino.csv")
+def export_el_nino_csv(
+    store: ArtifactStore = Depends(get_store),
+    cfg: EnergiQConfig = Depends(get_config),
+) -> StreamingResponse:
+    try:
+        store.assert_dataset_mode_allowed(settings.DATASET_MODE)
+        households = store.load_households_ice()
+    except FileNotFoundError as exc:
+        precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["el_nino_scenarios"]
+        if precomputed.exists():
+            return StreamingResponse(
+                _stream_utf8_bom_text(precomputed.read_text(encoding="utf-8")),
+                media_type="text/csv; charset=utf-8",
+                headers={
+                    "Content-Disposition": (
+                        f'attachment; filename="{OUTPUT_FILES["el_nino_scenarios"]}"'
+                    )
+                },
+            )
+        raise HTTPException(
+            status_code=503,
+            detail="Artefactos procesados no disponibles para exportar escenarios El Niño.",
+        ) from exc
+
+    hourly: pl.DataFrame | None = None
+    try:
+        hourly = store.load_hourly_profiles()
+    except FileNotFoundError:
+        hourly = None
+
+    payment_model = store.load_payment_model()
+    rows = build_el_nino_scenarios_rows(
+        households_df=households,
+        hourly_profiles_df=hourly,
+        config=cfg.el_nino,
+        payment_model=payment_model,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerows(rows)
+
+    return StreamingResponse(
+        _stream_utf8_bom_text(buf.getvalue()),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{OUTPUT_FILES["el_nino_scenarios"]}"'
+        },
+    )

@@ -1,0 +1,281 @@
+"""Pydantic v2 API contracts for FastAPI OpenAPI and TypeScript schema.d.ts."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+DatasetMode = Literal["synthetic_demo", "epm_real"]
+RiskLevel = Literal["bajo", "medio", "alto"]
+QuestionKey = Literal["why_ice", "why_offers", "el_nino_impact", "tariff_shock"]
+
+
+class HealthResponse(BaseModel):
+    status: str = "ok"
+    version: str
+
+
+class WeightSensitivityRow(BaseModel):
+    scheme: str
+    spearman_rho: float
+    mean_rank_shift: float
+    top_20_agreement: float
+
+
+class SegmentSilhouetteRow(BaseModel):
+    segment: str
+    label: str
+    count: int
+    silhouette: float
+
+
+class PaymentModelFeature(BaseModel):
+    feature: str
+    label: str
+    importance: float
+
+
+class PaymentModelSummary(BaseModel):
+    supervised_model_used: bool = False
+    model_name: str = "heuristic_fallback"
+    model_mode: str = "cross_sectional_fallback"
+    cv_folds: int = 0
+    positive_rate: float = 0.0
+    roc_auc: float | None = None
+    pr_auc: float | None = None
+    brier_score: float | None = None
+    top_features: list[PaymentModelFeature] = Field(default_factory=list)
+
+
+class DataStatusResponse(BaseModel):
+    dataset_mode: DatasetMode
+    total_households: int
+    sufficient_households: int
+    insufficient_households: int
+    temporal_coverage_days: int
+    active_subindices: list[str]
+    has_power_quality: bool
+    peer_stratification_used: bool = False
+    sensitivity: list[WeightSensitivityRow]
+    silhouette_rows: list[SegmentSilhouetteRow]
+    silhouette_sweep: dict[str, float] = Field(default_factory=dict)
+    payment_model: PaymentModelSummary | None = None
+    avg_nilm_coherence: float | None = None
+    assumptions: list[str]
+    generated_at: str
+
+
+class IceHistogramBin(BaseModel):
+    bin_label: str
+    min_ice: int
+    max_ice: int
+    count: int
+
+
+class SegmentSummary(BaseModel):
+    segment: str
+    label: str
+    households_count: int
+    avg_ice: float
+    avg_monthly_kwh: float
+    share_pct: float
+
+
+class RiskDistributionItem(BaseModel):
+    risk_level: RiskLevel
+    count: int
+    share_pct: float
+
+
+class PortfolioSummaryResponse(BaseModel):
+    dataset_mode: DatasetMode
+    total_households: int
+    avg_ice: float
+    avg_monthly_kwh: float
+    high_risk_households: int
+    total_potential_saving_cop_month: float
+    ice_histogram: list[IceHistogramBin]
+    tariff_risk_distribution: list[RiskDistributionItem]
+    segments: list[SegmentSummary]
+
+
+class HouseholdSummaryItem(BaseModel):
+    household_id: str
+    segment: str
+    segment_label: str
+    ice_score: float | None = None
+    tariff_risk_score: float
+    tariff_risk_level: RiskLevel
+    monthly_kwh: float
+    potential_saving_kwh: float
+    potential_saving_cop: float
+    coverage_status: str
+
+
+class HouseholdListResponse(BaseModel):
+    dataset_mode: DatasetMode
+    total: int
+    page: int
+    page_size: int
+    items: list[HouseholdSummaryItem]
+
+
+class ElNinoSimulateRequest(BaseModel):
+    preset: Literal["conservador", "base", "ambicioso", "personalizado"] = "base"
+    adoption_rate: float = Field(default=0.30, ge=0.0, le=1.0)
+    peak_shift_pct: float = Field(default=0.22, ge=0.0, le=1.0)
+    tariff_increase_pct: float = Field(default=0.15, ge=0.0, le=1.0)
+    horizon_months: int = Field(default=6, ge=1, le=24)
+
+
+class HourlyElNinoPoint(BaseModel):
+    hour: int
+    hour_label: str
+    baseline_kw: float
+    flexible_kw: float
+
+
+class ElNinoSegmentContribution(BaseModel):
+    segment: str
+    label: str
+    households_count: int
+    avoided_peak_mw: float
+    share_pct: float
+
+
+class ElNinoSimulationResponse(BaseModel):
+    dataset_mode: DatasetMode
+    preset: str
+    sample_households: int = 0
+    sample_avoided_peak_mw: float
+    sample_saved_gwh: float
+    cohort_scale_households: int
+    cohort_avoided_peak_mw: float
+    cohort_saved_gwh: float
+    projected_high_risk_households: int
+    protected_households_from_mora: int = 0
+    equivalent_peak_homes: int = 0
+    segment_contributions: list[ElNinoSegmentContribution] = Field(default_factory=list)
+    peak_hours: list[int]
+    hourly_curve: list[HourlyElNinoPoint]
+    assumptions: list[str]
+
+
+class IceSubIndices(BaseModel):
+    curva_punta: float | None = None
+    estabilidad: float | None = None
+    carga_base: float | None = None
+    calidad_electrica: float | None = None
+
+
+class TariffRiskSummary(BaseModel):
+    score: float
+    level: RiskLevel
+    current_bill_cop: float
+    projected_bill_increase_cop: float
+    days_overdue: int
+    delinquency_probability: float = 0.0
+    risk_drivers: list[str] = Field(default_factory=list)
+
+
+class HourlyCurvePoint(BaseModel):
+    hour: int
+    hour_label: str
+    household_kwh: float
+    segment_avg_kwh: float
+    is_anomaly: bool = False
+
+
+class AnomalyEvent(BaseModel):
+    timestamp: str
+    hour: int
+    observed_kwh: float
+    expected_kwh: float
+    z_score: float
+    reason: str
+
+
+class EndUseLayer1(BaseModel):
+    carga_base_pct: float
+    bloque_diurno_pct: float
+    pico_nocturno_pct: float
+    componente_reactiva_o_picos_pct: float
+
+
+class EndUseLayer2Range(BaseModel):
+    key: str
+    label: str
+    min_pct: int
+    max_pct: int
+    estimated_cop_min: int = 0
+    estimated_cop_max: int = 0
+    signal_status: str = "moderada"
+    is_orientative_proxy: bool = True
+
+
+class EndUsesTwoLayers(BaseModel):
+    layer_1_measured: EndUseLayer1
+    layer_2_orientative: list[EndUseLayer2Range]
+    coherence_score: float = 0.0
+    methodology_note: str
+
+
+class RecommendationItem(BaseModel):
+    offer_id: str
+    title: str
+    category: str
+    description: str
+    saving_kwh_month: float
+    saving_cop_month: float
+    peak_reduction_kw: float
+    estimated_cost_cop: int
+    rule_reason: str
+    trigger_signal: str = ""
+    trigger_signal_label: str = ""
+    projected_ice_delta: float = 0.0
+
+
+class HouseholdDetailResponse(BaseModel):
+    dataset_mode: DatasetMode
+    household_id: str
+    segment: str
+    segment_label: str
+    peer_group: str = "Portafolio global"
+    coverage_status: str
+    ice_score: float | None = None
+    subindices: IceSubIndices
+    tariff_risk: TariffRiskSummary
+    monthly_kwh: float
+    peak_hours: list[int]
+    hourly_curve: list[HourlyCurvePoint]
+    anomalies: list[AnomalyEvent]
+    end_uses: EndUsesTwoLayers
+    recommendations: list[RecommendationItem]
+
+
+class HouseholdSimulateRequest(BaseModel):
+    selected_offer_ids: list[str]
+
+
+class HouseholdSimulationResponse(BaseModel):
+    household_id: str
+    selected_offer_ids: list[str]
+    saving_kwh_month: float
+    saving_cop_month: float
+    new_estimated_bill_cop: float
+    peak_reduction_kw: float
+    collective_mw_if_adopted: float
+    projected_ice_score: float = 0.0
+    projected_delinquency_probability: float = 0.0
+
+
+class HouseholdExplainRequest(BaseModel):
+    question_key: QuestionKey | None = None
+    selected_offer_ids: list[str] = Field(default_factory=list)
+
+
+class HouseholdExplainResponse(BaseModel):
+    household_id: str
+    question_key: str
+    headline: str
+    explanation: str
+    key_numbers: dict[str, float | int | str]
