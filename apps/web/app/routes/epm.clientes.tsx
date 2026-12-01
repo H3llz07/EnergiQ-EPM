@@ -380,25 +380,25 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                 </caption>
                 <thead>
                   <tr className="bg-subtle/80 border-b border-border-epm text-xs font-semibold text-ink-muted">
-                    <th scope="col" className="py-3.5 ps-5 pe-3 text-start">
+                    <th scope="col" className="py-2.5 ps-5 pe-3 text-start">
                       ID Hogar
                     </th>
-                    <th scope="col" className="py-3.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-3 text-start">
                       Segmento
                     </th>
-                    <th scope="col" className="py-3.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-3 text-start">
                       ICE (0–100)
                     </th>
-                    <th scope="col" className="py-3.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-3 text-start">
                       Riesgo Tarifario
                     </th>
-                    <th scope="col" className="py-3.5 px-3 text-end">
+                    <th scope="col" className="py-2.5 px-3 text-end">
                       Consumo mensual
                     </th>
-                    <th scope="col" className="py-3.5 px-3 text-end">
+                    <th scope="col" className="py-2.5 px-3 text-end">
                       Ahorro potencial
                     </th>
-                    <th scope="col" className="py-3.5 ps-3 pe-5 text-end">
+                    <th scope="col" className="py-2.5 ps-3 pe-5 text-end">
                       Acción
                     </th>
                   </tr>
@@ -412,7 +412,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                         key={h.household_id}
                         className="hover:bg-canvas/80 transition-colors duration-100"
                       >
-                        <td className="py-3.5 ps-5 pe-3 whitespace-nowrap">
+                        <td className="py-2.5 ps-5 pe-3 whitespace-nowrap">
                           <div className="font-bold text-ink tabular-nums">{h.household_id}</div>
                           <div className="text-xs text-ink-muted">
                             {h.coverage_status === "sufficient"
@@ -421,7 +421,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
                             className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
                             style={{
@@ -438,7 +438,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </span>
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="flex items-center gap-2.5">
                             <span className="font-bold text-ink tabular-nums w-10">
                               {formatDec1(iceVal)}
@@ -455,15 +455,15 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <RiskBadge level={h.tariff_risk_level} compact />
                         </td>
 
-                        <td className="py-3.5 px-3 text-end whitespace-nowrap tabular-nums text-ink">
+                        <td className="py-2.5 px-3 text-end whitespace-nowrap tabular-nums text-ink">
                           {formatInt(h.monthly_kwh)} kWh
                         </td>
 
-                        <td className="py-3.5 px-3 text-end whitespace-nowrap tabular-nums">
+                        <td className="py-2.5 px-3 text-end whitespace-nowrap tabular-nums">
                           <div className="font-semibold text-epm-primary">
                             {formatCop(h.potential_saving_cop)}/mes
                           </div>
@@ -472,9 +472,10 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </div>
                         </td>
 
-                        <td className="py-3.5 ps-3 pe-5 text-end whitespace-nowrap">
+                        <td className="py-2.5 ps-3 pe-5 text-end whitespace-nowrap">
                           <Link
                             to={`/hogar/${encodeURIComponent(h.household_id)}`}
+                            viewTransition
                             className="inline-flex items-center gap-1.5 ps-3.5 pe-3 py-1.5 rounded-full border border-border-epm bg-surface text-xs font-semibold text-ink hover:border-epm-primary hover:text-epm-primary transition-[border-color,color,transform] duration-150 active:scale-[0.96]"
                           >
                             <span>Ver ficha</span>

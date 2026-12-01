@@ -3,6 +3,7 @@ import { AlertCircle, Download, Printer } from "lucide-react";
 import { isRouteErrorResponse, Link, useNavigate } from "react-router";
 import { AppShell } from "~/components/AppShell";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
+import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
 import { EndUsesTwoLayersCard } from "~/components/household/EndUsesTwoLayersCard";
 import { HourlyCurveChart } from "~/components/household/HourlyCurveChart";
 import { IceSummaryCard } from "~/components/household/IceSummaryCard";
@@ -125,7 +126,7 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-6 items-start">
+    <div className="grid lg:grid-cols-12 gap-5 items-stretch">
       <ReliefPlanSimulator
         household={household}
         selectedOfferIds={selectedOfferIds}
@@ -141,14 +142,50 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
   );
 }
 
+const ANCHOR_TO_TAB: Record<string, string> = {
+  "#curva-24h": "curva",
+  "#usos-finales": "usos",
+  "#simulador-acciones": "alivio",
+  "#explicador-local": "alivio",
+};
+
 export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProps) {
   const household = loaderData;
   const navigate = useNavigate();
   const { setLastHouseholdId } = useAppState();
+  const [activeTab, setActiveTab] = useState<string>("curva");
 
   useEffect(() => {
     setLastHouseholdId(household.household_id);
   }, [household.household_id, setLastHouseholdId]);
+
+  useEffect(() => {
+    const activateFromHash = (hash: string) => {
+      const targetTab = ANCHOR_TO_TAB[hash];
+      if (targetTab) {
+        setActiveTab(targetTab);
+      }
+    };
+
+    if (window.location.hash) {
+      activateFromHash(window.location.hash);
+    }
+
+    const onHashChange = () => activateFromHash(window.location.hash);
+    const onAnchorEvent = (event: Event) => {
+      const custom = event as CustomEvent<{ href?: string }>;
+      if (custom.detail?.href) {
+        activateFromHash(custom.detail.href);
+      }
+    };
+
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("energiq:household-anchor", onAnchorEvent);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("energiq:household-anchor", onAnchorEvent);
+    };
+  }, []);
 
   const handleDownloadJson = () => {
     const payload = {
@@ -190,7 +227,9 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         <div className="flex flex-wrap items-center justify-between gap-3">
           <HouseholdCombobox
             currentId={household.household_id}
-            onSelect={(nextId) => navigate(`/hogar/${encodeURIComponent(nextId)}`)}
+            onSelect={(nextId) =>
+              navigate(`/hogar/${encodeURIComponent(nextId)}`, { viewTransition: true })
+            }
           />
 
           <div className="flex flex-wrap items-center gap-2">
@@ -233,15 +272,49 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         </div>
       </div>
 
-      <section id="resumen-ice" className="grid lg:grid-cols-12 gap-6 items-stretch print-break-avoid">
+      <section id="resumen-ice" className="grid lg:grid-cols-12 gap-5 items-stretch print-break-avoid">
         <IceSummaryCard household={household} />
         <PaymentHealthCard tariffRisk={household.tariff_risk} />
       </section>
 
-      <HourlyCurveChart household={household} />
-      <EndUsesTwoLayersCard endUses={household.end_uses} />
-
-      <HouseholdInteractiveWorkspace key={household.household_id} household={household} />
+      <SectionTabs
+        ariaLabel="Secciones de la ficha del hogar"
+        activeTabId={activeTab}
+        onChange={setActiveTab}
+        tabs={
+          [
+            {
+              id: "curva",
+              label: "Curva y Anomalías 24h",
+              badge:
+                household.anomalies.length > 0 ? String(household.anomalies.length) : undefined,
+              printTitle: "Curva horaria 24h y anomalías",
+              content: <HourlyCurveChart household={household} />,
+            },
+            {
+              id: "usos",
+              label: "Usos Finales (2 Capas)",
+              printTitle: "Desagregación de usos finales",
+              content: <EndUsesTwoLayersCard endUses={household.end_uses} />,
+            },
+            {
+              id: "alivio",
+              label: "Plan de Alivio y Explicador",
+              badge:
+                household.recommendations.length > 0
+                  ? `${household.recommendations.length} acc.`
+                  : undefined,
+              printTitle: "Plan de alivio mensual y explicación local",
+              content: (
+                <HouseholdInteractiveWorkspace
+                  key={household.household_id}
+                  household={household}
+                />
+              ),
+            },
+          ] satisfies SectionTabItem[]
+        }
+      />
     </AppShell>
   );
 }

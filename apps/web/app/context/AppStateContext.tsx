@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -20,6 +21,8 @@ interface AppStateContextValue {
   setLastEpmRoute: (route: string) => void;
   sidebarCollapsed: boolean;
   setSidebarCollapsed: Dispatch<SetStateAction<boolean>>;
+  introReplayTick: number;
+  replayIntro: () => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -42,6 +45,11 @@ export function AppStateProvider({
   const [lastHouseholdId, setLastHouseholdId] = useState<string>("HH_0001");
   const [lastEpmRoute, setLastEpmRoute] = useState<string>("/epm");
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [introReplayTick, setIntroReplayTick] = useState<number>(0);
+
+  const replayIntro = useCallback(() => {
+    setIntroReplayTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (initialDataStatus !== undefined) {
@@ -77,8 +85,18 @@ export function AppStateProvider({
       setLastEpmRoute,
       sidebarCollapsed,
       setSidebarCollapsed,
+      introReplayTick,
+      replayIntro,
     }),
-    [dataStatus, dataStatusError, lastHouseholdId, lastEpmRoute, sidebarCollapsed],
+    [
+      dataStatus,
+      dataStatusError,
+      lastHouseholdId,
+      lastEpmRoute,
+      sidebarCollapsed,
+      introReplayTick,
+      replayIntro,
+    ],
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

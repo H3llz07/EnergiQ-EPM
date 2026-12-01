@@ -61,7 +61,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
         </div>
       </div>
 
-      <div className="h-[320px] min-h-[260px] w-full print:h-[240px]">
+      <div className="h-[285px] min-h-[240px] w-full print:h-[220px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -12, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />

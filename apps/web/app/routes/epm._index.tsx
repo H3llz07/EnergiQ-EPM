@@ -104,8 +104,8 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
         aria-label="Indicadores clave de cartera"
         className="rounded-2xl border border-border-epm bg-surface shadow-[var(--shadow-card)] overflow-hidden"
       >
-        <dl className="grid sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border-epm">
-          <div className="p-5 sm:p-6">
+        <dl className="grid sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 xl:divide-x divide-border-epm">
+          <div className="p-5 sm:border-b sm:border-e xl:border-b-0 xl:border-e-0 border-border-epm">
             <dt className="text-xs font-medium text-ink-muted">Hogares analizados</dt>
             <dd className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-bold text-ink tabular-nums">
@@ -118,7 +118,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div className="p-5 sm:border-b xl:border-b-0 border-border-epm">
             <dt className="text-xs font-medium text-ink-muted">ICE promedio de cartera</dt>
             <dd className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-bold text-ink tabular-nums">
@@ -131,7 +131,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div className="p-5 sm:border-e xl:border-e-0 border-border-epm">
             <dt className="text-xs font-medium text-ink-muted">Segmento predominante</dt>
             <dd className="mt-2 text-lg font-bold text-ink leading-snug">
               {predominantSegment?.label ?? "Sin segmentos"}
@@ -151,7 +151,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div className="p-5">
             <dt className="text-xs font-medium text-ink-muted">Potencial mensual estimado</dt>
             <dd className="mt-2 text-2xl sm:text-[1.65rem] font-bold text-epm-primary tabular-nums">
               {formatCop(summary.total_potential_saving_cop_month)}
@@ -163,8 +163,8 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
         </dl>
       </section>
 
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4">
+      <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+        <section className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base sm:text-lg font-bold text-ink">
@@ -191,7 +191,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </div>
           </div>
 
-          <div className="h-[300px] w-full">
+          <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={summary.ice_histogram}
@@ -269,7 +269,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
           </div>
         </section>
 
-        <aside className="lg:col-span-4 rounded-2xl border border-risk-high-border bg-risk-high-bg/70 p-5 sm:p-6 space-y-4">
+        <aside className="lg:col-span-4 rounded-2xl border border-risk-high-border bg-risk-high-bg/70 p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <h2 className="text-base font-bold text-ink">

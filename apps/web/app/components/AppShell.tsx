@@ -44,6 +44,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
   const location = useLocation();
   const navigate = useNavigate();
   const {
+    datasetMode,
     lastHouseholdId,
     lastEpmRoute,
     setLastEpmRoute,
@@ -81,10 +82,17 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
 
   const handleSwitchMode = (target: "epm" | "hogar") => {
     if (target === "epm" && isHouseholdMode) {
-      navigate(lastEpmRoute || "/epm");
+      navigate(lastEpmRoute || "/epm", { viewTransition: true });
     } else if (target === "hogar" && !isHouseholdMode) {
-      navigate(`/hogar/${lastHouseholdId || "HH_0001"}`);
+      navigate(`/hogar/${lastHouseholdId || "HH_0001"}`, { viewTransition: true });
     }
+  };
+
+  const handleAnchorSelect = (href: string, isMobile: boolean) => {
+    if (isMobile) {
+      setMobileMenuOpen(false);
+    }
+    window.dispatchEvent(new CustomEvent("energiq:household-anchor", { detail: { href } }));
   };
 
   const renderNavContent = (collapsed: boolean, isMobile = false) => (
@@ -94,7 +102,12 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
           collapsed ? "justify-center" : "justify-between"
         }`}
       >
-        <Link to="/" aria-label="Ir a portada de EnergiQ" className="focus-visible:rounded-lg">
+        <Link
+          to="/"
+          viewTransition
+          aria-label="Ir a portada de EnergiQ"
+          className="focus-visible:rounded-lg"
+        >
           <BrandLogo compact={collapsed} />
         </Link>
         {!collapsed && !isMobile && (
@@ -136,6 +149,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
                   <NavLink
                     to={to}
                     end={end}
+                    viewTransition
                     aria-label={collapsed ? label : undefined}
                     className={({ isActive }) =>
                       `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
@@ -186,7 +200,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
                     <li key={item.href}>
                       <a
                         href={item.href}
-                        onClick={isMobile ? () => setMobileMenuOpen(false) : undefined}
+                        onClick={() => handleAnchorSelect(item.href, isMobile)}
                         className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-subtle transition-colors duration-150"
                       >
                         <BarChart3 className="size-3.5 text-epm-mid shrink-0" aria-hidden="true" />
@@ -204,6 +218,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
       <div className="p-3 border-t border-border-epm space-y-1">
         <Link
           to="/ingresar"
+          viewTransition
           aria-label={collapsed ? "Selector de perfil" : undefined}
           className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-subtle transition-colors duration-150 ${
             collapsed ? "justify-center px-2" : ""
@@ -228,13 +243,17 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
       <DemoBanner />
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop Collapsible Sidebar (responsive flex without hardcoded banner height) */}
+        {/* Desktop Collapsible Sidebar (viewport-matched even when DemoBanner is shown) */}
         <aside
-          className={`no-print hidden lg:flex flex-col shrink-0 bg-surface border-e border-border-epm transition-[width] duration-200 ease-[var(--ease-drawer)] ${
+          className={`epm-vt-sidebar no-print hidden lg:flex flex-col shrink-0 bg-surface border-e border-border-epm transition-[width] duration-200 ease-[var(--ease-drawer)] ${
             sidebarCollapsed ? "w-[72px]" : "w-[256px]"
           }`}
         >
-          <div className="sticky top-0 flex flex-col min-h-0 h-dvh">
+          <div
+            className={`sticky top-0 flex flex-col min-h-0 ${
+              datasetMode === "synthetic_demo" ? "h-[calc(100dvh-33px)]" : "h-dvh"
+            }`}
+          >
             {renderNavContent(sidebarCollapsed)}
           </div>
         </aside>
@@ -270,7 +289,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
 
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="no-print sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <header className="epm-vt-topbar no-print sticky top-0 z-30 h-14 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -328,7 +347,7 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
           </header>
 
           {headerActions && (
-            <div className="no-print bg-canvas border-b border-border-epm/80 px-4 sm:px-6 lg:px-8 py-3">
+            <div className="no-print bg-canvas border-b border-border-epm/80 px-4 sm:px-6 lg:px-8 py-2.5">
               <div className="max-w-[1280px] mx-auto">{headerActions}</div>
             </div>
           )}
@@ -336,9 +355,9 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 print-full-width focus:outline-none"
+            className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 print-full-width focus:outline-none"
           >
-            <div className="max-w-[1280px] mx-auto space-y-6">{children}</div>
+            <div className="max-w-[1280px] mx-auto space-y-5">{children}</div>
           </main>
         </div>
       </div>

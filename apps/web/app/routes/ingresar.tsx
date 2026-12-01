@@ -101,13 +101,41 @@ export default function IngresarRoute({ loaderData }: Route.ComponentProps) {
                 </ul>
               </div>
 
-              <Link
-                to="/epm"
-                className="w-full inline-flex items-center justify-center gap-2 ps-5 pe-4 py-3 rounded-full bg-epm-primary text-white text-sm font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
-              >
-                <span>Entrar a Modo EPM</span>
-                <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
-              </Link>
+              <div className="space-y-3">
+                <Link
+                  to="/epm"
+                  viewTransition
+                  className="w-full inline-flex items-center justify-center gap-2 ps-5 pe-4 py-3 rounded-full bg-epm-primary text-white text-sm font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
+                >
+                  <span>Entrar a Modo EPM</span>
+                  <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
+                </Link>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-xs text-ink-muted me-1">Atajos EPM:</span>
+                  <Link
+                    to="/epm/el-nino"
+                    viewTransition
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
+                  >
+                    Simulador El Niño
+                  </Link>
+                  <Link
+                    to="/epm/clientes"
+                    viewTransition
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
+                  >
+                    Cartera Prioritaria
+                  </Link>
+                  <Link
+                    to="/epm/auditoria"
+                    viewTransition
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
+                  >
+                    Auditoría
+                  </Link>
+                </div>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-border-epm bg-surface p-6 sm:p-7 flex flex-col justify-between gap-6 shadow-[var(--shadow-card)] hover:border-epm-mid transition-colors duration-150">

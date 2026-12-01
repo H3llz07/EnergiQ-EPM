@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileBarChart2,
   Gauge,
+  RotateCcw,
   ShieldCheck,
   Sun,
   Zap,
@@ -29,6 +30,7 @@ import { DemoBanner } from "~/components/DemoBanner";
 import { RiskBadge } from "~/components/RiskBadge";
 import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { APP_LINKS } from "~/config/links";
+import { useAppState } from "~/context/AppStateContext";
 import {
   apiClient,
   type HouseholdDetailResponse,
@@ -120,6 +122,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
 
 export default function LandingRoute({ loaderData }: Route.ComponentProps) {
   const [guideOpen, setGuideOpen] = useState(false);
+  const { replayIntro } = useAppState();
   const { summary, showcaseItem, showcaseDetail } = loaderData;
   const { peakStartLabel, peakEndLabel } = getPeakWindowMeta(showcaseDetail?.peak_hours);
 
@@ -150,6 +153,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
             </button>
             <Link
               to="/ingresar"
+              viewTransition
               className="inline-flex items-center gap-1.5 ps-4 pe-3.5 py-2 rounded-full bg-epm-primary text-white text-sm font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
             >
               <span>Explorar plataforma</span>
@@ -161,7 +165,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
 
       <main id="landing-main" tabIndex={-1} className="flex-1 focus:outline-none">
         <section className="border-b border-border-epm bg-surface">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
             <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
               <div className="lg:col-span-6 space-y-6">
                 <div className="hero-stagger-1 inline-flex items-center gap-2 rounded-full border border-border-epm bg-canvas px-3.5 py-1.5 text-xs font-semibold text-epm-deep">
@@ -182,6 +186,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                 <div className="hero-stagger-3 flex flex-wrap items-center gap-3 pt-1">
                   <Link
                     to="/ingresar"
+                    viewTransition
                     className="inline-flex items-center gap-2 ps-6 pe-5 py-3 rounded-full bg-epm-primary text-white text-sm sm:text-base font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
                   >
                     <span>Explorar plataforma</span>
@@ -430,20 +435,25 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
           </div>
         </section>
 
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="max-w-2xl mb-10">
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+          <div className="max-w-2xl mb-8">
             <h2 className="text-2xl sm:text-[1.75rem] font-bold text-ink">
               Cuatro entregables diseñados para decisión operativa y cercanía con el usuario
             </h2>
-            <p className="mt-2.5 text-sm sm:text-base text-ink-muted">
+            <p className="mt-2 text-sm sm:text-base text-ink-muted">
               Cada módulo traduce telemetría horaria en criterios trazables sin cajas negras ni
               estimaciones engañosas.
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 border border-border-epm rounded-2xl bg-surface divide-y sm:divide-y-0 sm:divide-x divide-border-epm overflow-hidden">
-            {VALUE_PILLARS.map(({ icon: Icon, title, description }) => (
-              <div key={title} className="p-6 flex flex-col gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 border border-border-epm rounded-2xl bg-surface divide-y sm:divide-y-0 lg:divide-x divide-border-epm overflow-hidden">
+            {VALUE_PILLARS.map(({ icon: Icon, title, description }, index) => (
+              <div
+                key={title}
+                className={`p-5 sm:p-6 flex flex-col gap-3 border-border-epm ${
+                  index < 2 ? "sm:border-b lg:border-b-0" : ""
+                } ${index % 2 === 0 ? "sm:border-e lg:border-e-0" : ""}`}
+              >
                 <div className="size-10 rounded-xl bg-epm-tint text-epm-deep flex items-center justify-center">
                   <Icon className="size-5" strokeWidth={1.85} aria-hidden="true" />
                 </div>
@@ -455,8 +465,8 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
         </section>
 
         <section className="border-t border-border-epm bg-surface">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-            <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+            <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
               <div className="max-w-xl">
                 <h2 className="text-2xl sm:text-[1.75rem] font-bold text-ink">
                   De la señal del medidor a la acción en tres pasos
@@ -468,6 +478,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
               </div>
               <Link
                 to="/ingresar"
+                viewTransition
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-epm-primary hover:text-epm-deep transition-colors"
               >
                 <span>Probar ambos perfiles ahora</span>
@@ -534,12 +545,20 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
               <span>Resumen técnico HTML</span>
               <ExternalLink className="size-3" aria-hidden="true" />
             </a>
-            <Link to="/epm/auditoria" className="hover:text-epm-primary transition-colors">
+            <Link to="/epm/auditoria" viewTransition className="hover:text-epm-primary transition-colors">
               Auditoría Metodológica
             </Link>
-            <Link to="/ingresar" className="hover:text-epm-primary transition-colors">
+            <Link to="/ingresar" viewTransition className="hover:text-epm-primary transition-colors">
               Ingresar a la plataforma
             </Link>
+            <button
+              type="button"
+              onClick={replayIntro}
+              className="inline-flex items-center gap-1 text-ink-muted hover:text-epm-primary transition-colors"
+            >
+              <RotateCcw className="size-3" aria-hidden="true" />
+              <span>Reproducir intro</span>
+            </button>
           </div>
         </div>
       </footer>

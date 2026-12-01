@@ -1,4 +1,5 @@
 import { Check, Sun } from "lucide-react";
+import { useAnimatedNumber } from "~/hooks/useAnimatedNumber";
 import type {
   HouseholdDetailResponse,
   HouseholdSimulationResponse,
@@ -20,6 +21,12 @@ export function ReliefPlanSimulator({
   onToggleOffer,
 }: ReliefPlanSimulatorProps) {
   const { peakWindowText } = getPeakWindowMeta(household.peak_hours);
+  const animatedSavingCop = useAnimatedNumber(simResult?.saving_cop_month ?? 0);
+  const animatedNewBill = useAnimatedNumber(simResult?.new_estimated_bill_cop ?? 0);
+  const animatedProjectedIce = useAnimatedNumber(
+    simResult?.projected_ice_score ?? household.ice_score ?? 0,
+  );
+  const animatedCollectiveMw = useAnimatedNumber(simResult?.collective_mw_if_adopted ?? 0);
 
   return (
     <section
@@ -40,11 +47,11 @@ export function ReliefPlanSimulator({
         <div>
           <p className="text-xs text-ink-muted">Alivio estimado / mes</p>
           <p className="mt-1 text-xl font-bold text-epm-primary tabular-nums">
-            {simResult ? formatCop(simResult.saving_cop_month) : "—"}
+            {simResult ? formatCop(animatedSavingCop) : "—"}
           </p>
           <p className="text-xs text-ink-muted tabular-nums">
             {simResult
-              ? `Nueva factura ≈ ${formatCop(simResult.new_estimated_bill_cop)}`
+              ? `Nueva factura ≈ ${formatCop(animatedNewBill)}`
               : "Calculando..."}
           </p>
         </div>
@@ -53,7 +60,7 @@ export function ReliefPlanSimulator({
           <p className="text-xs text-ink-muted">Mejora proyectada</p>
           <p className="mt-1 text-xl font-bold text-ink tabular-nums">
             {simResult
-              ? `ICE ${formatDec1(simResult.projected_ice_score ?? household.ice_score)}`
+              ? `ICE ${formatDec1(animatedProjectedIce)}`
               : "—"}
           </p>
           <p className="text-xs text-ink-muted tabular-nums">
@@ -69,7 +76,7 @@ export function ReliefPlanSimulator({
             <span>Aporte colectivo El Niño</span>
           </p>
           <p className="mt-1 text-xl font-bold text-ink tabular-nums">
-            {simResult ? `${formatDec1(simResult.collective_mw_if_adopted)} MW` : "—"}
+            {simResult ? `${formatDec1(animatedCollectiveMw)} MW` : "—"}
           </p>
           <p className="text-[11px] text-ink-muted tabular-nums">
             {simResult ? `${formatDec2(simResult.peak_reduction_kw)} kW en punta` : "Cohorte EPM"}

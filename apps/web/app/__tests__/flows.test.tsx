@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider, useRouteError } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EnergyGridIntro } from "~/components/EnergyGridIntro";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
+import { SectionTabs } from "~/components/SectionTabs";
 import { AppStateProvider } from "~/context/AppStateContext";
 import {
   apiClient,
@@ -403,5 +406,67 @@ describe("EnergiQ Frontend Critical Flows", () => {
     );
     render(<RouterProvider router={errorRouter} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Hogar no encontrado (404)");
+  });
+
+  it("SectionTabs switches panels by click and keyboard while preserving hidden=until-found", async () => {
+    const user = userEvent.setup();
+
+    function TabsHarness() {
+      const [active, setActive] = useState("tab1");
+      return (
+        <SectionTabs
+          ariaLabel="Secciones de prueba"
+          activeTabId={active}
+          onChange={setActive}
+          tabs={[
+            { id: "tab1", label: "Curva 24h", content: <p>Contenido curva</p> },
+            { id: "tab2", label: "Usos Finales", content: <p>Contenido usos</p> },
+          ]}
+        />
+      );
+    }
+
+    render(<TabsHarness />);
+    const tab1 = screen.getByRole("tab", { name: "Curva 24h" });
+    const tab2 = screen.getByRole("tab", { name: "Usos Finales" });
+
+    expect(tab1).toHaveAttribute("aria-selected", "true");
+    expect(tab2).toHaveAttribute("aria-selected", "false");
+
+    const panels = screen.getAllByRole("tabpanel", { hidden: true });
+    expect(panels[0]).not.toHaveAttribute("hidden");
+    expect(panels[1]).toHaveAttribute("hidden", "until-found");
+
+    tab1.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab2).toHaveAttribute("aria-selected", "true");
+    expect(panels[1]).not.toHaveAttribute("hidden");
+    expect(panels[0]).toHaveAttribute("hidden", "until-found");
+  });
+
+  it("EnergyGridIntro respects prefers-reduced-motion and supports Saltar/Escape on replay", async () => {
+    const user = userEvent.setup();
+    const originalMatchMedia = window.matchMedia;
+
+    // 1. Reduced motion -> omitted immediately even on replay
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    const { rerender } = render(<EnergyGridIntro replayTick={1} />);
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    // 2. Motion allowed + replay -> renders HUD and closes on Saltar click
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+    rerender(<EnergyGridIntro replayTick={2} />);
+    expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Saltar/i }));
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    // 3. Replay again -> closes on Escape key
+    rerender(<EnergyGridIntro replayTick={3} />);
+    expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    window.matchMedia = originalMatchMedia;
   });
 });

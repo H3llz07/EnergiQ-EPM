@@ -14,7 +14,8 @@ import {
   ScrollRestoration,
 } from "react-router";
 import type { Route } from "./+types/root";
-import { AppStateProvider } from "~/context/AppStateContext";
+import { EnergyGridIntro } from "~/components/EnergyGridIntro";
+import { AppStateProvider, useAppState } from "~/context/AppStateContext";
 import { apiClient, type DataStatusResponse } from "~/lib/api/client";
 import "./app.css";
 
@@ -60,13 +61,23 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
+function AppViewport() {
+  const { introReplayTick } = useAppState();
+  return (
+    <>
+      <EnergyGridIntro replayTick={introReplayTick} />
+      <Outlet />
+    </>
+  );
+}
+
 export default function App({ loaderData }: Route.ComponentProps) {
   return (
     <AppStateProvider
       initialDataStatus={loaderData.dataStatus}
       initialDataStatusError={loaderData.error}
     >
-      <Outlet />
+      <AppViewport />
     </AppStateProvider>
   );
 }
