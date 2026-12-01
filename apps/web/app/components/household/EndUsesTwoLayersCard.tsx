@@ -43,8 +43,8 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
   );
 
   return (
-    <section id="usos-finales" className="grid lg:grid-cols-12 gap-6 items-start print-break-avoid">
-      <div className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)]">
+    <section id="usos-finales" className="grid lg:grid-cols-12 gap-5 items-stretch print-break-avoid">
+      <div className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 flex flex-col justify-between shadow-[var(--shadow-card)]">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-epm-tint text-epm-deep border border-[#CBE5D6] px-2.5 py-0.5 text-xs font-semibold">
             <Layers className="size-3.5" aria-hidden="true" />
@@ -91,7 +91,7 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
         </ul>
       </div>
 
-      <div className="lg:col-span-6 rounded-2xl border border-dashed border-[#B7C7BF] bg-canvas p-5 sm:p-6 space-y-5">
+      <div className="lg:col-span-6 rounded-2xl border border-dashed border-[#B7C7BF] bg-canvas p-5 space-y-4 flex flex-col justify-between">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface text-ink-muted border border-border-epm px-2.5 py-0.5 text-xs font-semibold">
@@ -108,39 +108,46 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
           <p className="text-xs text-ink-muted mt-0.5">{endUses.methodology_note}</p>
         </div>
 
-        <ul className="space-y-3">
-          {endUses.layer_2_orientative.map((item) => (
-            <li
-              key={item.key}
-              className="rounded-xl bg-surface border border-border-epm p-3.5 space-y-1.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                <span className="font-semibold text-ink">{item.label}</span>
-                <span className="font-bold text-epm-deep tabular-nums whitespace-nowrap">
-                  {item.min_pct}% – {item.max_pct}%
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted tabular-nums">
-                <span>
-                  {item.max_pct > 0
-                    ? `≈ ${formatCop(item.estimated_cop_min ?? 0)} – ${formatCop(item.estimated_cop_max ?? 0)} / mes`
-                    : "No se observa aporte significativo"}
-                </span>
-                <span className="rounded-full bg-canvas border border-border-epm px-2 py-0.5 font-medium text-ink-muted">
-                  {SIGNAL_STATUS_LABELS[item.signal_status ?? "moderada"] ?? item.signal_status}
-                </span>
-              </div>
-              <div className="relative h-2 w-full rounded-full bg-subtle overflow-hidden">
-                <div
-                  className="absolute top-0 bottom-0 rounded-full bg-epm-mid/65"
-                  style={{
-                    left: `${item.min_pct}%`,
-                    width: `${item.max_pct > 0 ? Math.max(6, item.max_pct - item.min_pct) : 0}%`,
-                  }}
-                />
-              </div>
-            </li>
-          ))}
+        <ul className="grid sm:grid-cols-2 gap-2.5">
+          {endUses.layer_2_orientative.map((item, idx) => {
+            const isOddLast =
+              endUses.layer_2_orientative.length % 2 === 1 &&
+              idx === endUses.layer_2_orientative.length - 1;
+            return (
+              <li
+                key={item.key}
+                className={`rounded-xl bg-surface border border-border-epm p-3 space-y-1.5 ${
+                  isOddLast ? "sm:col-span-2" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-ink truncate">{item.label}</span>
+                  <span className="font-bold text-epm-deep tabular-nums whitespace-nowrap">
+                    {item.min_pct}%–{item.max_pct}%
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-ink-muted tabular-nums">
+                  <span>
+                    {item.max_pct > 0
+                      ? `≈ ${formatCop(item.estimated_cop_min ?? 0)}–${formatCop(item.estimated_cop_max ?? 0)}`
+                      : "Sin aporte significativo"}
+                  </span>
+                  <span className="rounded-full bg-canvas border border-border-epm px-2 py-0.5 font-medium text-ink-muted">
+                    {SIGNAL_STATUS_LABELS[item.signal_status ?? "moderada"] ?? item.signal_status}
+                  </span>
+                </div>
+                <div className="relative h-1.5 w-full rounded-full bg-subtle overflow-hidden">
+                  <div
+                    className="absolute top-0 bottom-0 rounded-full bg-epm-mid/65"
+                    style={{
+                      left: `${item.min_pct}%`,
+                      width: `${item.max_pct > 0 ? Math.max(6, item.max_pct - item.min_pct) : 0}%`,
+                    }}
+                  />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>

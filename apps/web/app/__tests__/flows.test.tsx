@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider, useRouteError } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EnergyGridIntro } from "~/components/EnergyGridIntro";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
+import { SectionTabs } from "~/components/SectionTabs";
 import { AppStateProvider } from "~/context/AppStateContext";
 import {
   apiClient,
@@ -55,6 +58,60 @@ function mockDataStatus(): DataStatusResponse {
       ],
     },
     avg_nilm_coherence: 0.842,
+    correlations: [
+      {
+        key: "peak_vs_ice",
+        category: "consumo_hora",
+        var_x: "peak_share",
+        var_x_label: "Consumo en punta (%)",
+        var_y: "ice_score",
+        var_y_label: "ICE (0–100)",
+        method: "spearman",
+        coefficient: -0.684,
+        p_value: 0.0001,
+        strength: "fuerte",
+        direction: "negativa",
+        sample_size: 480,
+        headline: "Mayor consumo en punta reduce el ICE (ρ = -0.68)",
+        interpretation:
+          "Concentrar energía entre 18:00 y 21:00 penaliza el desempeño relativo frente a pares.",
+      },
+      {
+        key: "notifications_vs_mora",
+        category: "notificaciones",
+        var_x: "_notif_count",
+        var_x_label: "Notificaciones recibidas",
+        var_y: "delinquency_probability",
+        var_y_label: "Probabilidad de mora",
+        method: "spearman",
+        coefficient: 0.412,
+        p_value: 0.002,
+        strength: "moderada",
+        direction: "positiva",
+        sample_size: 480,
+        headline: "Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)",
+        interpretation:
+          "Las alertas previas concentran hogares que requieren alivio tarifario preventivo.",
+      },
+    ],
+    key_findings: [
+      {
+        key: "hourly_peak_concentration",
+        dimension: "hora",
+        headline: "Hora crítica a las 19:00 (2.8x sobre el valle)",
+        detail: "La ventana punta concentra 34,2% del consumo diario medido.",
+        metric_label: "Relación pico / valle",
+        metric_value: "2.8x",
+      },
+      {
+        key: "segment_gap",
+        dimension: "segmento",
+        headline: "Brecha de 28.4 pts ICE entre Eficiente estable y Pico nocturno marcado",
+        detail: "Diferencia estructural de desempeño frente a pares.",
+        metric_label: "Brecha ICE",
+        metric_value: "28.4 pts",
+      },
+    ],
     assumptions: ["Tarifa de referencia 890 COP/kWh"],
     generated_at: "2026-11-30T20:00:00Z",
   };
@@ -222,7 +279,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(screen.getByRole("combobox")).toBeInTheDocument();
   });
 
-  it("epm.auditoria renders supervised payment_model metrics, mode, silhouette sweep, and NILM coherence", () => {
+  it("epm.auditoria renders supervised payment_model metrics, mode, silhouette sweep, NILM coherence, and correlations panel", async () => {
+    const user = userEvent.setup();
     const status = mockDataStatus();
     renderWithRouter(
       <EpmAuditoriaRoute
@@ -236,9 +294,26 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(screen.getByText("Modelo supervisado de salud de pago")).toBeInTheDocument();
     expect(screen.getByText(/Validación temporal prospectiva/i)).toBeInTheDocument();
     expect(screen.getByText("0,892")).toBeInTheDocument();
+    expect(screen.getByText("0,785")).toBeInTheDocument();
+    expect(screen.getByText("0,112")).toBeInTheDocument();
     expect(screen.getByText("84,2%")).toBeInTheDocument();
     expect(screen.getByText(/k=4: 0,570/i)).toBeInTheDocument();
     expect(screen.getByText(/Normalización estratificada por estrato/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Correlaciones y Hallazgos/i }));
+    expect(screen.getByText("Hora crítica a las 19:00 (2.8x sobre el valle)")).toBeInTheDocument();
+    expect(screen.getByText("Mayor consumo en punta reduce el ICE (ρ = -0.68)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Notificaciones" }));
+    expect(
+      screen.queryByText("Mayor consumo en punta reduce el ICE (ρ = -0.68)"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)"),
+    ).toBeInTheDocument();
   });
 
   it("epm.el-nino scales chart using sample_households without hardcoded 120 fallback", () => {
@@ -403,5 +478,67 @@ describe("EnergiQ Frontend Critical Flows", () => {
     );
     render(<RouterProvider router={errorRouter} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Hogar no encontrado (404)");
+  });
+
+  it("SectionTabs switches panels by click and keyboard while preserving hidden=until-found", async () => {
+    const user = userEvent.setup();
+
+    function TabsHarness() {
+      const [active, setActive] = useState("tab1");
+      return (
+        <SectionTabs
+          ariaLabel="Secciones de prueba"
+          activeTabId={active}
+          onChange={setActive}
+          tabs={[
+            { id: "tab1", label: "Curva 24h", content: <p>Contenido curva</p> },
+            { id: "tab2", label: "Usos Finales", content: <p>Contenido usos</p> },
+          ]}
+        />
+      );
+    }
+
+    render(<TabsHarness />);
+    const tab1 = screen.getByRole("tab", { name: "Curva 24h" });
+    const tab2 = screen.getByRole("tab", { name: "Usos Finales" });
+
+    expect(tab1).toHaveAttribute("aria-selected", "true");
+    expect(tab2).toHaveAttribute("aria-selected", "false");
+
+    const panels = screen.getAllByRole("tabpanel", { hidden: true });
+    expect(panels[0]).not.toHaveAttribute("hidden");
+    expect(panels[1]).toHaveAttribute("hidden", "until-found");
+
+    tab1.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab2).toHaveAttribute("aria-selected", "true");
+    expect(panels[1]).not.toHaveAttribute("hidden");
+    expect(panels[0]).toHaveAttribute("hidden", "until-found");
+  });
+
+  it("EnergyGridIntro respects prefers-reduced-motion and supports Saltar/Escape on replay", async () => {
+    const user = userEvent.setup();
+    const originalMatchMedia = window.matchMedia;
+
+    // 1. Reduced motion -> omitted immediately even on replay
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    const { rerender } = render(<EnergyGridIntro replayTick={1} />);
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    // 2. Motion allowed + replay -> renders HUD and closes on Saltar click
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+    rerender(<EnergyGridIntro replayTick={2} />);
+    expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Saltar/i }));
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    // 3. Replay again -> closes on Escape key
+    rerender(<EnergyGridIntro replayTick={3} />);
+    expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+
+    window.matchMedia = originalMatchMedia;
   });
 });

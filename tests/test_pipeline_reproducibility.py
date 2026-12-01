@@ -66,7 +66,14 @@ def test_full_pipeline_reproducible_and_drives_all_api_endpoints(
 
     diag = client.get("/api/diagnostics/data-status")
     assert diag.status_code == 200
-    assert diag.json()["dataset_mode"] == "synthetic_demo"
+    diag_payload = diag.json()
+    assert diag_payload["dataset_mode"] == "synthetic_demo"
+    assert len(diag_payload["correlations"]) >= 6
+    assert len(diag_payload["key_findings"]) >= 2
+    for corr in diag_payload["correlations"]:
+        assert -1.0 <= corr["coefficient"] <= 1.0
+        assert corr["headline"].strip() != ""
+        assert corr["interpretation"].strip() != ""
 
     portfolio = client.get("/api/portfolio/summary")
     assert portfolio.status_code == 200

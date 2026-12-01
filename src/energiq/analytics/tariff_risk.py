@@ -13,7 +13,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-DEFAULT_TARIFF_COP_PER_KWH = 890.0
+DEFAULT_TARIFF_COP_PER_KWH = 770.0
 MORA_DAYS_THRESHOLD = 5
 
 FEATURE_LABELS_ES: dict[str, str] = {
@@ -102,30 +102,63 @@ def _aggregate_billing_leak_safe(
     base_ids: pl.DataFrame,
     tariff_cop_per_kwh: float,
 ) -> tuple[pl.DataFrame, str]:
-    """Build target from last billing period and predictors strictly from t-1 when >=2 periods."""
-    sorted_bill = billing_df.with_columns(
+    """Build target from last matured period and predictors strictly from t-1 when >=2 periods."""
+    sorted_all = billing_df.with_columns(
         pl.col("bill_amount_cop").fill_null(0.0).cast(pl.Float64),
         pl.col("subsidy_cop").fill_null(0.0).cast(pl.Float64),
         pl.col("days_overdue").fill_null(0).cast(pl.Int64),
         pl.col("payment_status").fill_null("al_dia").cast(pl.String),
+        (
+            pl.col("reactive_surcharge_cop").fill_null(0.0).cast(pl.Float64)
+            if "reactive_surcharge_cop" in billing_df.columns
+            else pl.lit(0.0, dtype=pl.Float64)
+        ).alias("_reactive_surcharge_cop"),
+        (
+            pl.col("mora_interest_cop").fill_null(0.0).cast(pl.Float64)
+            if "mora_interest_cop" in billing_df.columns
+            else pl.lit(0.0, dtype=pl.Float64)
+        ).alias("_mora_interest_cop"),
     ).sort(["household_id", "billing_period"])
+
+    # Historical aggregates across non-cancelled cycles (current exposure & portfolio signals)
+    all_hist = sorted_all.group_by("household_id").agg(
+        pl.col("bill_amount_cop").last().alias("_latest_any_bill_cop"),
+        pl.col("_reactive_surcharge_cop").sum().round(2).alias("reactive_surcharge_total_cop"),
+        (pl.col("_mora_interest_cop") > 0.0).sum().cast(pl.Int64).alias("mora_interest_months"),
+    )
+
+    # Restrict supervised target and lag calculation to matured cycles (date_expiration <= ref_date)
+    if "is_matured" in sorted_all.columns:
+        matured_only = sorted_all.filter(pl.col("is_matured").fill_null(True))
+        sorted_bill = matured_only if not matured_only.is_empty() else sorted_all
+    else:
+        sorted_bill = sorted_all
 
     counts = sorted_bill.group_by("household_id").len()
     multi_count = int(counts.filter(pl.col("len") >= 2).height)
     use_lag = counts.height > 0 and (multi_count / counts.height) >= 0.5
     model_mode = "prospective_lag" if use_lag else "cross_sectional_fallback"
 
-    # Last period defines current bill exposure and target delinquency
-    last_rows = sorted_bill.group_by("household_id").agg(
-        pl.col("bill_amount_cop").last().alias("current_bill_cop"),
-        pl.col("days_overdue").last().alias("days_overdue"),
-        pl.col("payment_status").last().alias("_last_status"),
-        pl.col("subsidy_cop").last().alias("_last_subsidy"),
-        pl.len().alias("_n_periods"),
+    # Last matured period defines target delinquency; latest bill defines current exposure
+    last_rows = (
+        sorted_bill.group_by("household_id")
+        .agg(
+            pl.col("bill_amount_cop").last().alias("_last_matured_bill_cop"),
+            pl.col("days_overdue").last().alias("days_overdue"),
+            pl.col("payment_status").last().alias("_last_status"),
+            pl.col("subsidy_cop").last().alias("_last_subsidy"),
+            pl.len().alias("_n_periods"),
+        )
+        .join(all_hist, on="household_id", how="left")
+        .with_columns(
+            pl.coalesce([pl.col("_latest_any_bill_cop"), pl.col("_last_matured_bill_cop")]).alias(
+                "current_bill_cop"
+            )
+        )
     )
 
     if use_lag:
-        # Strictly exclude the target period (last row per household) from predictors
+        # Strictly exclude the target period (last matured row per household) from predictors
         numbered = sorted_bill.with_columns(
             pl.int_range(pl.len()).over("household_id").alias("_idx"),
             pl.len().over("household_id").alias("_total_n"),
@@ -191,6 +224,8 @@ def _aggregate_billing_leak_safe(
             "_bill_trend",
             "_target_mora",
             "_prior_overdue_norm",
+            "reactive_surcharge_total_cop",
+            "mora_interest_months",
         ),
         on="household_id",
         how="left",
@@ -208,6 +243,8 @@ def _aggregate_billing_leak_safe(
         pl.col("_bill_trend").fill_null(0.0),
         pl.col("_target_mora").fill_null(0).cast(pl.Int64),
         pl.col("_prior_overdue_norm").fill_null(0.0),
+        pl.col("reactive_surcharge_total_cop").fill_null(0.0),
+        pl.col("mora_interest_months").fill_null(0).cast(pl.Int64),
     )
     return bill_agg, model_mode
 
@@ -218,6 +255,7 @@ def evaluate_supervised_tariff_risk(
     tariff_shock_pct: float = 0.15,
     tariff_cop_per_kwh: float = DEFAULT_TARIFF_COP_PER_KWH,
     notifications_df: pl.DataFrame | None = None,
+    open_arrears_df: pl.DataFrame | None = None,
 ) -> TariffRiskResult:
     """Estimate OOF-calibrated delinquency probability + separate tariff exposure index."""
     extra_cols = [
@@ -251,11 +289,35 @@ def evaluate_supervised_tariff_risk(
             pl.lit(0.0).alias("_bill_trend"),
             pl.lit(0).cast(pl.Int64).alias("_target_mora"),
             pl.lit(0.0).alias("_prior_overdue_norm"),
+            pl.lit(0.0).alias("reactive_surcharge_total_cop"),
+            pl.lit(0).cast(pl.Int64).alias("mora_interest_months"),
         )
     else:
         bill_agg, model_mode = _aggregate_billing_leak_safe(
             billing_df, base_ids, tariff_cop_per_kwh
         )
+
+    # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) strictly for exposure reporting
+    if open_arrears_df is not None and not open_arrears_df.is_empty():
+        bill_agg = bill_agg.join(
+            open_arrears_df.select(["household_id", "open_arrears_count", "open_arrears_max_days"]),
+            on="household_id",
+            how="left",
+        ).with_columns(
+            pl.col("open_arrears_count").fill_null(0).cast(pl.Int64),
+            pl.col("open_arrears_max_days").fill_null(0).cast(pl.Int64),
+        )
+    else:
+        bill_agg = bill_agg.with_columns(
+            pl.lit(0).cast(pl.Int64).alias("open_arrears_count"),
+            pl.lit(0).cast(pl.Int64).alias("open_arrears_max_days"),
+        )
+
+    bill_agg = bill_agg.with_columns(
+        pl.max_horizontal(pl.col("days_overdue"), pl.col("open_arrears_max_days"))
+        .cast(pl.Int64)
+        .alias("days_overdue")
+    )
 
     bill_p90 = float(bill_agg["current_bill_cop"].quantile(0.90) or 300_000.0)
     bill_scale = max(bill_p90, 100_000.0)
@@ -499,6 +561,10 @@ def evaluate_supervised_tariff_risk(
             "household_id",
             pl.col("current_bill_cop").round(2),
             "days_overdue",
+            "open_arrears_count",
+            "open_arrears_max_days",
+            pl.col("reactive_surcharge_total_cop").round(2),
+            "mora_interest_months",
             "tariff_risk_score",
             "tariff_risk_level",
             "projected_bill_increase_cop",
@@ -521,6 +587,7 @@ def compute_tariff_risk(
     tariff_shock_pct: float = 0.15,
     tariff_cop_per_kwh: float = DEFAULT_TARIFF_COP_PER_KWH,
     notifications_df: pl.DataFrame | None = None,
+    open_arrears_df: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """Compute separate supervised delinquency probability and tariff exposure per household."""
     return evaluate_supervised_tariff_risk(
@@ -529,4 +596,5 @@ def compute_tariff_risk(
         tariff_shock_pct=tariff_shock_pct,
         tariff_cop_per_kwh=tariff_cop_per_kwh,
         notifications_df=notifications_df,
+        open_arrears_df=open_arrears_df,
     ).scores

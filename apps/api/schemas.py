@@ -46,6 +46,32 @@ class PaymentModelSummary(BaseModel):
     top_features: list[PaymentModelFeature] = Field(default_factory=list)
 
 
+class CorrelationFinding(BaseModel):
+    key: str
+    category: str
+    var_x: str
+    var_x_label: str
+    var_y: str
+    var_y_label: str
+    method: str = "spearman"
+    coefficient: float
+    p_value: float | None = None
+    strength: str
+    direction: str
+    sample_size: int
+    headline: str
+    interpretation: str
+
+
+class AuditKeyFinding(BaseModel):
+    key: str
+    dimension: str
+    headline: str
+    detail: str
+    metric_label: str
+    metric_value: str
+
+
 class DataStatusResponse(BaseModel):
     dataset_mode: DatasetMode
     total_households: int
@@ -60,6 +86,8 @@ class DataStatusResponse(BaseModel):
     silhouette_sweep: dict[str, float] = Field(default_factory=dict)
     payment_model: PaymentModelSummary | None = None
     avg_nilm_coherence: float | None = None
+    correlations: list[CorrelationFinding] = Field(default_factory=list)
+    key_findings: list[AuditKeyFinding] = Field(default_factory=list)
     assumptions: list[str]
     generated_at: str
 

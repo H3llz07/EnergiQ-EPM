@@ -39,6 +39,128 @@
         "title": "AnomalyEvent",
         "type": "object"
       },
+      "AuditKeyFinding": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "metric_label": {
+            "title": "Metric Label",
+            "type": "string"
+          },
+          "metric_value": {
+            "title": "Metric Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "dimension",
+          "headline",
+          "detail",
+          "metric_label",
+          "metric_value"
+        ],
+        "title": "AuditKeyFinding",
+        "type": "object"
+      },
+      "CorrelationFinding": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "coefficient": {
+            "title": "Coefficient",
+            "type": "number"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "interpretation": {
+            "title": "Interpretation",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "method": {
+            "default": "spearman",
+            "title": "Method",
+            "type": "string"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "sample_size": {
+            "title": "Sample Size",
+            "type": "integer"
+          },
+          "strength": {
+            "title": "Strength",
+            "type": "string"
+          },
+          "var_x": {
+            "title": "Var X",
+            "type": "string"
+          },
+          "var_x_label": {
+            "title": "Var X Label",
+            "type": "string"
+          },
+          "var_y": {
+            "title": "Var Y",
+            "type": "string"
+          },
+          "var_y_label": {
+            "title": "Var Y Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "category",
+          "var_x",
+          "var_x_label",
+          "var_y",
+          "var_y_label",
+          "coefficient",
+          "strength",
+          "direction",
+          "sample_size",
+          "headline",
+          "interpretation"
+        ],
+        "title": "CorrelationFinding",
+        "type": "object"
+      },
       "DataStatusResponse": {
         "properties": {
           "active_subindices": {
@@ -66,6 +188,13 @@
             ],
             "title": "Avg Nilm Coherence"
           },
+          "correlations": {
+            "items": {
+              "$ref": "#/components/schemas/CorrelationFinding"
+            },
+            "title": "Correlations",
+            "type": "array"
+          },
           "dataset_mode": {
             "enum": [
               "synthetic_demo",
@@ -85,6 +214,13 @@
           "insufficient_households": {
             "title": "Insufficient Households",
             "type": "integer"
+          },
+          "key_findings": {
+            "items": {
+              "$ref": "#/components/schemas/AuditKeyFinding"
+            },
+            "title": "Key Findings",
+            "type": "array"
           },
           "payment_model": {
             "anyOf": [
@@ -1465,6 +1601,25 @@
           }
         },
         "summary": "Export Ice Table Csv",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/api/exports/portafolio.csv": {
+      "get": {
+        "operationId": "export_portfolio_csv_api_exports_portafolio_csv_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export Portfolio Csv",
         "tags": [
           "exports"
         ]

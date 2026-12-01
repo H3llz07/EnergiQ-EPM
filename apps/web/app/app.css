@@ -59,6 +59,12 @@
     scroll-behavior: smooth;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
@@ -177,11 +183,42 @@ dialog.epm-drawer {
   border: 0;
   background: transparent;
   overflow: visible;
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-drawer);
+  transition-behavior: allow-discrete;
+}
+
+dialog.epm-drawer[open] {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.epm-drawer[open] {
+    opacity: 0;
+  }
 }
 
 dialog.epm-drawer::backdrop {
+  background: rgba(20, 32, 26, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.epm-drawer[open]::backdrop {
   background: rgba(20, 32, 26, 0.35);
   backdrop-filter: blur(1px);
+}
+
+@starting-style {
+  dialog.epm-drawer[open]::backdrop {
+    background: rgba(20, 32, 26, 0);
+    backdrop-filter: blur(0px);
+  }
 }
 
 dialog.epm-modal {
@@ -193,18 +230,88 @@ dialog.epm-modal {
   max-height: 88dvh;
   width: 100%;
   overflow: visible;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-out-smooth);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.epm-modal {
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+dialog.epm-modal[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  dialog.epm-modal[open] {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.epm-modal[open] {
+      transform: translateY(10px) scale(0.97);
+    }
+  }
 }
 
 dialog.epm-modal::backdrop {
+  background: rgba(20, 32, 26, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.epm-modal[open]::backdrop {
   background: rgba(20, 32, 26, 0.38);
   backdrop-filter: blur(2px);
 }
 
-/* Subtle one-shot hero entrance on Landing only */
-@keyframes heroFadeUp {
+@starting-style {
+  dialog.epm-modal[open]::backdrop {
+    background: rgba(20, 32, 26, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.epm-modal,
+  dialog.epm-drawer {
+    transition-duration: 90ms;
+  }
+}
+
+/* Same-document SPA View Transitions (React Router v8 viewTransition) */
+.epm-vt-sidebar {
+  view-transition-name: epm-sidebar;
+}
+
+.epm-vt-topbar {
+  view-transition-name: epm-topbar;
+}
+
+@keyframes epmVtFadeOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes epmVtFadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -213,26 +320,133 @@ dialog.epm-modal::backdrop {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .hero-stagger-1 {
-    animation: heroFadeUp 320ms var(--ease-out-smooth) both;
+  ::view-transition-old(root) {
+    animation: epmVtFadeOut 160ms var(--ease-out-smooth) both;
   }
-  .hero-stagger-2 {
-    animation: heroFadeUp 320ms var(--ease-out-smooth) 80ms both;
-  }
-  .hero-stagger-3 {
-    animation: heroFadeUp 320ms var(--ease-out-smooth) 160ms both;
+  ::view-transition-new(root) {
+    animation: epmVtFadeIn 220ms var(--ease-out-smooth) both;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
+}
+
+/* Energy Grid Boot HUD (~1.5s tactical intro, GPU-composited, WCAG 2.3.1 safe) */
+@keyframes hudWaveDraw {
+  from {
+    stroke-dashoffset: 420;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes hudProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes hudFadeLine {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hud-boot-overlay {
+  background: radial-gradient(circle at 50% 35%, #12291f 0%, #0b1511 68%, #070e0b 100%);
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 420ms var(--ease-out-smooth), opacity 360ms ease-out;
+}
+
+.hud-boot-overlay[data-exiting="true"] {
+  clip-path: inset(0 0 100% 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(0, 143, 76, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 143, 76, 0.12) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-wave-trace {
+    stroke-dasharray: 420;
+    stroke-dashoffset: 420;
+    animation: hudWaveDraw 850ms var(--ease-out-smooth) 120ms forwards;
+  }
+
+  .hud-progress-bar {
+    transform-origin: left center;
+    transform: scaleX(0);
+    animation: hudProgressFill 980ms var(--ease-out-smooth) 80ms forwards;
+  }
+
+  .hud-line-1 {
+    animation: hudFadeLine 260ms var(--ease-out-smooth) 120ms both;
+  }
+  .hud-line-2 {
+    animation: hudFadeLine 260ms var(--ease-out-smooth) 340ms both;
+  }
+  .hud-line-3 {
+    animation: hudFadeLine 260ms var(--ease-out-smooth) 560ms both;
+  }
+}
+
+/* Subtle GPU-composited view & stagger entrances */
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-stagger-1,
+  .view-enter {
+    animation: heroFadeUp 260ms var(--ease-out-smooth) both;
+  }
+  .hero-stagger-2 {
+    animation: heroFadeUp 280ms var(--ease-out-smooth) 70ms both;
+  }
+  .hero-stagger-3 {
+    animation: heroFadeUp 300ms var(--ease-out-smooth) 140ms both;
+  }
+}
+
+/* Accessible tabbed sections (underline indicator via border, WCAG 1.4.1 compliant) */
+.epm-tab-btn {
+  position: relative;
+}
+
+.epm-tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--epm-primary);
+  border-radius: 9999px;
 }
 
 .print-only {
@@ -258,6 +472,11 @@ dialog.epm-modal::backdrop {
 
   .print-only {
     display: block !important;
+  }
+
+  [role="tabpanel"][hidden] {
+    display: block !important;
+    content-visibility: visible !important;
   }
 
   .print-break-avoid {

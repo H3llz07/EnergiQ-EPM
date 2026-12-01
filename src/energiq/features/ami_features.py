@@ -167,6 +167,8 @@ def extract_ami_features(
                 "anomaly_rate": pl.Float64,
                 "power_factor_mean": pl.Float64,
                 "voltage_deviation_pct": pl.Float64,
+                "voltage_outage_hours": pl.Int64,
+                "reactive_ex_kwh": pl.Float64,
                 "solar_export_kwh": pl.Float64,
                 "solar_export_share": pl.Float64,
                 "short_spike_intensity": pl.Float64,
@@ -260,11 +262,16 @@ def extract_ami_features(
     )
 
     if has_voltage:
+        pos_v = pl.when(pl.col("voltage_v") > 0.0).then(pl.col("voltage_v")).otherwise(None)
+        med_v = pos_v.median().over("household_id")
         scored = scored.with_columns(
-            pl.when(pl.col("voltage_v").median().over("household_id") > 170.0)
+            pos_v.alias("_valid_v"),
+            pl.when(med_v > 225.0)
+            .then(240.0)
+            .when(med_v > 170.0)
             .then(220.0)
             .otherwise(120.0)
-            .alias("_nominal_v")
+            .alias("_nominal_v"),
         )
 
     # 5. Per-household aggregated features
@@ -273,6 +280,11 @@ def extract_ami_features(
         pl.col("date").n_unique().alias("days_observed"),
         pl.col("active_kwh").sum().alias("total_kwh"),
         pl.col("solar_export_kwh").sum().alias("solar_export_kwh"),
+        (
+            pl.col("reactive_ex_kwh").fill_null(0.0).clip(lower_bound=0.0).sum()
+            if "reactive_ex_kwh" in cols
+            else pl.lit(0.0)
+        ).alias("reactive_ex_kwh"),
         pl.col("active_kwh").mean().alias("_mean_kwh"),
         pl.col("active_kwh").median().fill_null(0.0).alias("_median_kwh"),
         pl.col("active_kwh")
@@ -312,11 +324,19 @@ def extract_ami_features(
 
     if has_voltage:
         v_dev_expr = (
-            (pl.col("voltage_v") - pl.col("_nominal_v")).abs() / pl.col("_nominal_v")
-        ) * 100.0
+            pl.when(pl.col("_valid_v").is_not_null())
+            .then(
+                ((pl.col("_valid_v") - pl.col("_nominal_v")).abs() / pl.col("_nominal_v")) * 100.0
+            )
+            .otherwise(None)
+        )
         agg_exprs.append(v_dev_expr.mean().alias("voltage_deviation_pct"))
+        agg_exprs.append(
+            pl.col("_valid_v").is_null().sum().cast(pl.Int64).alias("voltage_outage_hours")
+        )
     else:
         agg_exprs.append(pl.lit(None, dtype=pl.Float64).alias("voltage_deviation_pct"))
+        agg_exprs.append(pl.lit(0, dtype=pl.Int64).alias("voltage_outage_hours"))
 
     household_features = (
         scored.group_by("household_id")
@@ -400,6 +420,8 @@ def extract_ami_features(
             "anomaly_rate",
             "power_factor_mean",
             "voltage_deviation_pct",
+            "voltage_outage_hours",
+            "reactive_ex_kwh",
             "solar_export_kwh",
             "solar_export_share",
             "short_spike_intensity",

@@ -6,6 +6,7 @@ CANONICAL_AMI_COLS = (
     "active_kwh",
     "export_kwh",
     "reactive_kwh",
+    "reactive_ex_kwh",
     "voltage_v",
     "current_a",
 )
@@ -19,6 +20,7 @@ CANONICAL_AMI_REQUIRED_COLS = (
 CANONICAL_AMI_OPTIONAL_COLS = (
     "export_kwh",
     "reactive_kwh",
+    "reactive_ex_kwh",
     "voltage_v",
     "current_a",
 )
@@ -58,4 +60,5 @@ ARTIFACT_FILES = {
 OUTPUT_FILES = {
     "ice_table": "tabla_ice_hogares.csv",
     "el_nino_scenarios": "escenarios_el_nino.csv",
+    "portfolio": "portafolio.csv",
 }

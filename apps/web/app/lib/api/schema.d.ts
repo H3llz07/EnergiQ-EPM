@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exports/portafolio.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Portfolio Csv */
+        get: operations["export_portfolio_csv_api_exports_portafolio_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/households/{household_id}": {
         parameters: {
             query?: never;
@@ -193,6 +210,55 @@ export interface components {
             /** Z Score */
             z_score: number;
         };
+        /** AuditKeyFinding */
+        AuditKeyFinding: {
+            /** Detail */
+            detail: string;
+            /** Dimension */
+            dimension: string;
+            /** Headline */
+            headline: string;
+            /** Key */
+            key: string;
+            /** Metric Label */
+            metric_label: string;
+            /** Metric Value */
+            metric_value: string;
+        };
+        /** CorrelationFinding */
+        CorrelationFinding: {
+            /** Category */
+            category: string;
+            /** Coefficient */
+            coefficient: number;
+            /** Direction */
+            direction: string;
+            /** Headline */
+            headline: string;
+            /** Interpretation */
+            interpretation: string;
+            /** Key */
+            key: string;
+            /**
+             * Method
+             * @default spearman
+             */
+            method: string;
+            /** P Value */
+            p_value?: number | null;
+            /** Sample Size */
+            sample_size: number;
+            /** Strength */
+            strength: string;
+            /** Var X */
+            var_x: string;
+            /** Var X Label */
+            var_x_label: string;
+            /** Var Y */
+            var_y: string;
+            /** Var Y Label */
+            var_y_label: string;
+        };
         /** DataStatusResponse */
         DataStatusResponse: {
             /** Active Subindices */
@@ -201,6 +267,8 @@ export interface components {
             assumptions: string[];
             /** Avg Nilm Coherence */
             avg_nilm_coherence?: number | null;
+            /** Correlations */
+            correlations?: components["schemas"]["CorrelationFinding"][];
             /**
              * Dataset Mode
              * @enum {string}
@@ -212,6 +280,8 @@ export interface components {
             has_power_quality: boolean;
             /** Insufficient Households */
             insufficient_households: number;
+            /** Key Findings */
+            key_findings?: components["schemas"]["AuditKeyFinding"][];
             payment_model?: components["schemas"]["PaymentModelSummary"] | null;
             /**
              * Peer Stratification Used
@@ -811,6 +881,26 @@ export interface operations {
         };
     };
     export_ice_table_csv_api_exports_ice_table_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    export_portfolio_csv_api_exports_portafolio_csv_get: {
         parameters: {
             query?: never;
             header?: never;

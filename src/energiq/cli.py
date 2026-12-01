@@ -26,9 +26,21 @@ app = typer.Typer(
 )
 
 
+def _resolve_raw_dir(raw_dir: Path | None, dataset_mode: DatasetMode) -> Path:
+    """Resolve raw dataset directory by dataset_mode while honoring explicit --raw-dir."""
+    if raw_dir is not None:
+        return raw_dir
+    preferred = (
+        Path("data/raw/epm") if dataset_mode == DatasetMode.EPM_REAL else Path("data/raw/synthetic")
+    )
+    if preferred.exists():
+        return preferred
+    return Path("data/raw")
+
+
 @app.command("generate-synthetic")
 def cmd_generate_synthetic(
-    output_dir: Path = typer.Option(Path("data/raw"), help="Directorio de salida."),
+    output_dir: Path = typer.Option(Path("data/raw/synthetic"), help="Directorio de salida."),
     n_households: int = typer.Option(120, min=4, help="Cantidad de hogares sinteticos."),
     days: int = typer.Option(60, min=4, help="Dias de lecturas horarias."),
     seed: int = typer.Option(42, help="Semilla determinista."),
@@ -45,17 +57,25 @@ def cmd_generate_synthetic(
 
 @app.command("audit")
 def cmd_audit(
-    raw_dir: Path = typer.Option(Path("data/raw"), help="Directorio con archivos crudos."),
+    raw_dir: Path | None = typer.Option(
+        None,
+        help="Directorio con archivos crudos (por defecto data/raw/epm o data/raw/synthetic).",
+    ),
     config_dir: Path = typer.Option(Path("configs"), help="Directorio de configuraciones YAML."),
+    dataset_mode: DatasetMode = typer.Option(
+        DatasetMode.EPM_REAL,
+        help="Modo de datos para resolver la subcarpeta por defecto cuando no se pasa --raw-dir.",
+    ),
     save_json: Path | None = typer.Option(
         Path("data/processed/raw_audit_report.json"),
         help="Ruta opcional para guardar el reporte JSON.",
     ),
 ) -> None:
     """Profile raw dataset quality, missing values, coverage, and optional AMI columns."""
+    resolved_dir = _resolve_raw_dir(raw_dir, dataset_mode)
     try:
         cfg = EnergiQConfig.load(config_dir)
-        report = audit_raw_dataset(raw_dir=raw_dir, mapping=cfg.schema_mapping)
+        report = audit_raw_dataset(raw_dir=resolved_dir, mapping=cfg.schema_mapping)
     except (FileNotFoundError, ValueError, ValidationError) as exc:
         typer.secho(f"Error al auditar el dataset: {exc}", err=True, fg=typer.colors.RED)
         raise typer.Exit(code=1) from exc
@@ -69,7 +89,10 @@ def cmd_audit(
 
 @app.command("run")
 def cmd_run(
-    raw_dir: Path = typer.Option(Path("data/raw"), help="Directorio de datos crudos."),
+    raw_dir: Path | None = typer.Option(
+        None,
+        help="Directorio de datos crudos (por defecto data/raw/epm o data/raw/synthetic).",
+    ),
     config_dir: Path = typer.Option(Path("configs"), help="Directorio de configuraciones YAML."),
     processed_dir: Path = typer.Option(
         Path("data/processed"), help="Directorio de artefactos Parquet/JSON."
@@ -81,9 +104,10 @@ def cmd_run(
     ),
 ) -> None:
     """Run full reproducible EnergiQ ETL, analytics, and CSV export pipeline."""
+    resolved_dir = _resolve_raw_dir(raw_dir, dataset_mode)
     try:
         summary = run_full_pipeline(
-            raw_dir=raw_dir,
+            raw_dir=resolved_dir,
             config_dir=config_dir,
             processed_dir=processed_dir,
             outputs_dir=outputs_dir,

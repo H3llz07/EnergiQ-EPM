@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { AppShell } from "~/components/AppShell";
 import { useAppState } from "~/context/AppStateContext";
+import { useAnimatedNumber } from "~/hooks/useAnimatedNumber";
 import {
   apiClient,
   type ElNinoSimulateRequest,
@@ -140,6 +141,10 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
       ? result.sample_households
       : dataStatus?.sufficient_households) ?? null;
 
+  const animatedCohortMw = useAnimatedNumber(result.cohort_avoided_peak_mw);
+  const animatedCohortGwh = useAnimatedNumber(result.cohort_saved_gwh);
+  const animatedRiskCount = useAnimatedNumber(result.projected_high_risk_households);
+
   const chartData = useMemo(() => {
     if (!sampleHouseholds || sampleHouseholds <= 0) return [];
     const scale = cohortHouseholds / sampleHouseholds;
@@ -172,7 +177,8 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         </div>
       }
     >
-      <section className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-[var(--shadow-card)]">
+      {/* Unified Preset Bar + 3 Full-Width KPIs (eliminates 400px left-column bento void) */}
+      <section className="rounded-2xl border border-border-epm bg-surface p-3.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-[var(--shadow-card)]">
         <div
           className="flex flex-wrap items-center gap-2"
           role="group"
@@ -224,305 +230,301 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         </div>
       )}
 
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <section
-          aria-label="Parámetros de simulación"
-          className="lg:col-span-4 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-6 shadow-[var(--shadow-card)]"
-        >
+      <div className="grid sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
+          <p className="text-xs font-medium text-ink-muted">MW evitados en punta</p>
+          <p className="mt-1.5 text-3xl font-bold text-epm-primary tabular-nums">
+            {formatDec1(animatedCohortMw)}{" "}
+            <span className="text-base font-semibold">MW</span>
+          </p>
+          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+            Muestra:{" "}
+            <strong className="text-ink">{`${result.sample_avoided_peak_mw.toFixed(3)} MW`}</strong>{" "}
+            ·{" "}
+            <span className="text-[#7A5600] font-medium">
+              {`≈ ${formatInt(result.equivalent_peak_homes ?? 0)} hogares`}
+            </span>
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
+          <p className="text-xs font-medium text-ink-muted">GWh ahorrados (6 meses)</p>
+          <p className="mt-1.5 text-3xl font-bold text-ink tabular-nums">
+            {formatDec2(animatedCohortGwh)}{" "}
+            <span className="text-base font-semibold text-ink-muted">GWh</span>
+          </p>
+          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+            Muestra:{" "}
+            <strong className="text-ink">{`${result.sample_saved_gwh.toFixed(4)} GWh`}</strong> ·
+            Consistente con curva 24h
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-risk-high-border bg-risk-high-bg/75 p-4 sm:p-5 flex flex-col justify-between">
           <div>
-            <h2 className="text-base font-bold text-ink">Parámetros del escenario</h2>
-            <p className="text-xs text-ink-muted mt-1">
-              Ajusta las palancas de flexibilidad y el choque tarifario para recalcular contra el
-              motor analítico.
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-risk-high">
+                Clientes en riesgo tarifario
+              </p>
+              <ShieldAlert className="size-4 text-risk-high shrink-0" aria-hidden="true" />
+            </div>
+            <p className="mt-1.5 text-2xl sm:text-[1.7rem] font-bold text-ink tabular-nums">
+              {formatInt(animatedRiskCount)}
+            </p>
+            <p className="mt-1 text-xs text-ink-muted tabular-nums">
+              +{tariffPct}% tarifa ·{" "}
+              <strong className="text-epm-deep">
+                {`${formatInt(result.protected_households_from_mora ?? 0)} protegibles`}
+              </strong>
             </p>
           </div>
+          <Link
+            to="/epm/clientes?risk_level=alto"
+            viewTransition
+            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-risk-high hover:underline"
+          >
+            <span>Priorizar en Cartera</span>
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
 
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="slider-adoption" className="text-sm font-semibold text-ink">
-                  Tasa de adopción
-                </label>
-                <span className="text-sm font-bold text-epm-primary tabular-nums bg-epm-tint px-2.5 py-0.5 rounded-md">
-                  {adoptionPct}%
-                </span>
-              </div>
-              <input
-                id="slider-adoption"
-                type="range"
-                min={5}
-                max={65}
-                step={1}
-                value={adoptionPct}
-                onChange={(e) => {
-                  setActivePreset("personalizado");
-                  setAdoptionPct(Number(e.target.value));
-                }}
-                className="epm-slider"
-              />
-              <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
-                <span>5%</span>
-                <span>{formatInt((cohortHouseholds * adoptionPct) / 100)} hogares activos</span>
-                <span>65%</span>
-              </div>
+      {/* Balanced 4/8 Row: Sliders & Curve share equal height */}
+      <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+        <section
+          aria-label="Parámetros de simulación"
+          className="lg:col-span-4 rounded-2xl border border-border-epm bg-surface p-5 space-y-5 flex flex-col justify-between shadow-[var(--shadow-card)]"
+        >
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-ink">Parámetros del escenario</h2>
+              <p className="text-xs text-ink-muted mt-1">
+                Ajusta las palancas de flexibilidad y choque tarifario en vivo.
+              </p>
             </div>
 
-            <div className="space-y-2 pt-3 border-t border-border-epm">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="slider-shift" className="text-sm font-semibold text-ink">
-                  Desplazamiento en punta
-                </label>
-                <span className="text-sm font-bold text-[#7A5600] tabular-nums bg-peak-tint px-2.5 py-0.5 rounded-md">
-                  {peakShiftPct}%
-                </span>
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="slider-adoption" className="text-sm font-semibold text-ink">
+                    Tasa de adopción
+                  </label>
+                  <span className="text-sm font-bold text-epm-primary tabular-nums bg-epm-tint px-2.5 py-0.5 rounded-md">
+                    {adoptionPct}%
+                  </span>
+                </div>
+                <input
+                  id="slider-adoption"
+                  type="range"
+                  min={5}
+                  max={65}
+                  step={1}
+                  value={adoptionPct}
+                  onChange={(e) => {
+                    setActivePreset("personalizado");
+                    setAdoptionPct(Number(e.target.value));
+                  }}
+                  className="epm-slider"
+                />
+                <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
+                  <span>5%</span>
+                  <span>{formatInt((cohortHouseholds * adoptionPct) / 100)} hogares activos</span>
+                  <span>65%</span>
+                </div>
               </div>
-              <input
-                id="slider-shift"
-                type="range"
-                min={5}
-                max={40}
-                step={1}
-                value={peakShiftPct}
-                onChange={(e) => {
-                  setActivePreset("personalizado");
-                  setPeakShiftPct(Number(e.target.value));
-                }}
-                className="epm-slider epm-slider-gold"
-              />
-              <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
-                <span>5%</span>
-                <span>Ventana {peakWindowText}</span>
-                <span>40%</span>
-              </div>
-            </div>
 
-            <div className="space-y-2 pt-3 border-t border-border-epm">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="slider-tariff" className="text-sm font-semibold text-ink">
-                  Incremento tarifario
-                </label>
-                <span className="text-sm font-bold text-risk-high tabular-nums bg-risk-high-bg px-2.5 py-0.5 rounded-md">
-                  +{tariffPct}%
-                </span>
+              <div className="space-y-1.5 pt-3 border-t border-border-epm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="slider-shift" className="text-sm font-semibold text-ink">
+                    Desplazamiento en punta
+                  </label>
+                  <span className="text-sm font-bold text-[#7A5600] tabular-nums bg-peak-tint px-2.5 py-0.5 rounded-md">
+                    {peakShiftPct}%
+                  </span>
+                </div>
+                <input
+                  id="slider-shift"
+                  type="range"
+                  min={5}
+                  max={40}
+                  step={1}
+                  value={peakShiftPct}
+                  onChange={(e) => {
+                    setActivePreset("personalizado");
+                    setPeakShiftPct(Number(e.target.value));
+                  }}
+                  className="epm-slider epm-slider-gold"
+                />
+                <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
+                  <span>5%</span>
+                  <span>Ventana {peakWindowText}</span>
+                  <span>40%</span>
+                </div>
               </div>
-              <input
-                id="slider-tariff"
-                type="range"
-                min={0}
-                max={35}
-                step={1}
-                value={tariffPct}
-                onChange={(e) => {
-                  setActivePreset("personalizado");
-                  setTariffPct(Number(e.target.value));
-                }}
-                className="epm-slider epm-slider-risk"
-              />
-              <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
-                <span>0%</span>
-                <span>Estrés económico separado</span>
-                <span>+35%</span>
+
+              <div className="space-y-1.5 pt-3 border-t border-border-epm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="slider-tariff" className="text-sm font-semibold text-ink">
+                    Incremento tarifario
+                  </label>
+                  <span className="text-sm font-bold text-risk-high tabular-nums bg-risk-high-bg px-2.5 py-0.5 rounded-md">
+                    +{tariffPct}%
+                  </span>
+                </div>
+                <input
+                  id="slider-tariff"
+                  type="range"
+                  min={0}
+                  max={35}
+                  step={1}
+                  value={tariffPct}
+                  onChange={(e) => {
+                    setActivePreset("personalizado");
+                    setTariffPct(Number(e.target.value));
+                  }}
+                  className="epm-slider epm-slider-risk"
+                />
+                <div className="flex justify-between text-[11px] text-ink-muted tabular-nums">
+                  <span>0%</span>
+                  <span>Estrés económico separado</span>
+                  <span>+35%</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl bg-canvas border border-border-epm p-3.5 text-xs text-ink-muted leading-relaxed flex gap-2.5">
+          <div className="rounded-xl bg-canvas border border-border-epm p-3 text-xs text-ink-muted leading-relaxed flex gap-2">
             <AlertCircle className="size-4 text-epm-deep shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1">
-              {result.assumptions.slice(0, 3).map((line) => (
+              {result.assumptions.slice(0, 2).map((line) => (
                 <p key={line}>{line}</p>
               ))}
             </div>
           </div>
         </section>
 
-        <div className="lg:col-span-8 space-y-6">
-          <div className="grid sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)]">
-              <p className="text-xs font-medium text-ink-muted">MW evitados en punta</p>
-              <p className="mt-2 text-3xl font-bold text-epm-primary tabular-nums">
-                {formatDec1(result.cohort_avoided_peak_mw)}{" "}
-                <span className="text-base font-semibold">MW</span>
+        <section className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] flex flex-col justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-ink">
+                Curva agregada horaria: demanda base vs. flexibilidad (MW)
+              </h2>
+              <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
+                Impacto potencial simulado en ventana punta {peakWindowText} sobre cohorte de{" "}
+                {formatInt(cohortHouseholds)} hogares.
               </p>
-              <p className="mt-1.5 text-xs text-ink-muted tabular-nums">
-                Muestra analizada:{" "}
-                <strong className="text-ink">
-                  {`${result.sample_avoided_peak_mw.toFixed(3)} MW`}
-                </strong>
-              </p>
-              <span className="mt-2.5 inline-block text-[11px] font-medium text-[#7A5600] bg-peak-tint px-2 py-0.5 rounded-md tabular-nums">
-                {`≈ potencia pico de ${formatInt(result.equivalent_peak_homes ?? 0)} hogares`}
-              </span>
             </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-peak-tint border border-[#EBD282] px-2.5 py-1 text-xs font-semibold text-[#6F4F00]">
+              {loading ? "Actualizando..." : `Ventana punta ${peakWindowText}`}
+            </span>
+          </div>
 
-            <div className="rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)]">
-              <p className="text-xs font-medium text-ink-muted">GWh ahorrados (6 meses)</p>
-              <p className="mt-2 text-3xl font-bold text-ink tabular-nums">
-                {formatDec2(result.cohort_saved_gwh)}{" "}
-                <span className="text-base font-semibold text-ink-muted">GWh</span>
-              </p>
-              <p className="mt-1.5 text-xs text-ink-muted tabular-nums">
-                Muestra analizada:{" "}
-                <strong className="text-ink">
-                  {`${result.sample_saved_gwh.toFixed(4)} GWh`}
-                </strong>
-              </p>
-              <span className="mt-2.5 inline-block text-[11px] font-medium text-[#7A5600] bg-peak-tint px-2 py-0.5 rounded-md">
-                Consistente con curva 24h
-              </span>
-            </div>
+          <div className="h-[280px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -6, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />
+                <ReferenceArea
+                  x1={peakStartLabel}
+                  x2={peakEndLabel}
+                  fill="#F2C94C"
+                  fillOpacity={0.24}
+                  stroke="#E5B82E"
+                  strokeOpacity={0.55}
+                />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: "#52635B" }}
+                  interval={2}
+                  axisLine={{ stroke: "#DCE4E0" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: "#52635B" }}
+                  axisLine={false}
+                  tickLine={false}
+                  unit=" MW"
+                />
+                <Tooltip
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  formatter={(value, name) => [
+                    `${formatDec1(Number(value))} MW`,
+                    name === "baselineMw" ? "Demanda base" : "Demanda con flexibilidad",
+                  ]}
+                />
+                <Legend
+                  verticalAlign="top"
+                  align="right"
+                  wrapperStyle={{ fontSize: "12px", paddingBottom: "8px" }}
+                  formatter={(value) =>
+                    value === "baselineMw" ? "Demanda base (MW)" : "Demanda con flexibilidad (MW)"
+                  }
+                />
+                <Line
+                  type="monotone"
+                  dataKey="baselineMw"
+                  stroke="#697B72"
+                  strokeWidth={2}
+                  strokeDasharray="5 4"
+                  dot={false}
+                  isAnimationActive={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="flexibleMw"
+                  stroke="#008F4C"
+                  strokeWidth={2.5}
+                  fill="#008F4C"
+                  fillOpacity={0.13}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      </div>
 
-            <div className="rounded-2xl border border-risk-high-border bg-risk-high-bg/75 p-5 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-risk-high">
-                    Clientes en riesgo tarifario
-                  </p>
-                  <ShieldAlert className="size-4 text-risk-high shrink-0" aria-hidden="true" />
-                </div>
-                <p className="mt-2 text-2xl sm:text-[1.7rem] font-bold text-ink tabular-nums">
-                  {formatInt(result.projected_high_risk_households)}
-                </p>
-                <p className="mt-1 text-xs text-ink-muted tabular-nums">
-                  En muestra con +{tariffPct}% tarifa ·{" "}
-                  <strong className="text-epm-deep">
-                    {`${formatInt(result.protected_households_from_mora ?? 0)} protegibles`}
-                  </strong>{" "}
-                  en cohorte con portafolio
-                </p>
-              </div>
-              <Link
-                to="/epm/clientes?risk_level=alto"
-                className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-risk-high hover:underline"
-              >
-                <span>Priorizar en Cartera</span>
-                <ArrowUpRight className="size-3.5" aria-hidden="true" />
-              </Link>
+      {/* Full-width 4-col segment contribution strip */}
+      {(result.segment_contributions ?? []).length > 0 && (
+        <section className="rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                ¿Dónde está el MW evitable en punta?
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Priorización por segmento de consumo para enfocar portafolio y aliviar red en{" "}
+                {peakWindowText}.
+              </p>
             </div>
           </div>
 
-          <section className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)]">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-ink">
-                  Curva agregada horaria: demanda base vs. flexibilidad (MW)
-                </h2>
-                <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
-                  Impacto potencial simulado en ventana punta {peakWindowText} sobre cohorte de{" "}
-                  {formatInt(cohortHouseholds)} hogares.
+          <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {(result.segment_contributions ?? []).map((seg) => (
+              <div
+                key={seg.segment}
+                className="rounded-xl border border-border-epm bg-canvas p-3.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-ink truncate">{seg.label}</span>
+                  <span className="font-bold text-epm-primary tabular-nums shrink-0">
+                    {formatDec1(seg.avoided_peak_mw)} MW ({formatDec1(seg.share_pct)}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-subtle overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-epm-primary transition-[width] duration-300 ease-out"
+                    style={{ width: `${Math.min(100, Math.max(4, seg.share_pct))}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-ink-muted tabular-nums">
+                  {formatInt(seg.households_count)} hogares en muestra con señal en hora punta
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-peak-tint border border-[#EBD282] px-2.5 py-1 text-xs font-semibold text-[#6F4F00]">
-                {loading ? "Actualizando..." : `Ventana punta ${peakWindowText}`}
-              </span>
-            </div>
-
-            <div className="h-[340px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -6, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />
-                  <ReferenceArea
-                    x1={peakStartLabel}
-                    x2={peakEndLabel}
-                    fill="#F2C94C"
-                    fillOpacity={0.24}
-                    stroke="#E5B82E"
-                    strokeOpacity={0.55}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: "#52635B" }}
-                    interval={2}
-                    axisLine={{ stroke: "#DCE4E0" }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: "#52635B" }}
-                    axisLine={false}
-                    tickLine={false}
-                    unit=" MW"
-                  />
-                  <Tooltip
-                    contentStyle={CHART_TOOLTIP_STYLE}
-                    formatter={(value, name) => [
-                      `${formatDec1(Number(value))} MW`,
-                      name === "baselineMw" ? "Demanda base" : "Demanda con flexibilidad",
-                    ]}
-                  />
-                  <Legend
-                    verticalAlign="top"
-                    align="right"
-                    wrapperStyle={{ fontSize: "12px", paddingBottom: "8px" }}
-                    formatter={(value) =>
-                      value === "baselineMw" ? "Demanda base (MW)" : "Demanda con flexibilidad (MW)"
-                    }
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="baselineMw"
-                    stroke="#697B72"
-                    strokeWidth={2}
-                    strokeDasharray="5 4"
-                    dot={false}
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="flexibleMw"
-                    stroke="#008F4C"
-                    strokeWidth={2.5}
-                    fill="#008F4C"
-                    fillOpacity={0.13}
-                    dot={false}
-                    isAnimationActive={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-
-          {(result.segment_contributions ?? []).length > 0 && (
-            <section className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-ink">
-                    ¿Dónde está el MW evitable en punta?
-                  </h2>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    Priorización por segmento de consumo para enfocar portafolio y aliviar red en{" "}
-                    {peakWindowText}.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                {(result.segment_contributions ?? []).map((seg) => (
-                  <div
-                    key={seg.segment}
-                    className="rounded-xl border border-border-epm bg-canvas p-3.5 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-ink">{seg.label}</span>
-                      <span className="font-bold text-epm-primary tabular-nums">
-                        {formatDec1(seg.avoided_peak_mw)} MW ({formatDec1(seg.share_pct)}%)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-subtle overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-epm-primary"
-                        style={{ width: `${Math.min(100, Math.max(4, seg.share_pct))}%` }}
-                      />
-                    </div>
-                    <p className="text-[11px] text-ink-muted tabular-nums">
-                      {formatInt(seg.households_count)} hogares en muestra con señal en hora punta
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
+            ))}
+          </div>
+        </section>
+      )}
     </AppShell>
   );
 }
