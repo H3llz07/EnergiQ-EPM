@@ -58,6 +58,60 @@ function mockDataStatus(): DataStatusResponse {
       ],
     },
     avg_nilm_coherence: 0.842,
+    correlations: [
+      {
+        key: "peak_vs_ice",
+        category: "consumo_hora",
+        var_x: "peak_share",
+        var_x_label: "Consumo en punta (%)",
+        var_y: "ice_score",
+        var_y_label: "ICE (0–100)",
+        method: "spearman",
+        coefficient: -0.684,
+        p_value: 0.0001,
+        strength: "fuerte",
+        direction: "negativa",
+        sample_size: 480,
+        headline: "Mayor consumo en punta reduce el ICE (ρ = -0.68)",
+        interpretation:
+          "Concentrar energía entre 18:00 y 21:00 penaliza el desempeño relativo frente a pares.",
+      },
+      {
+        key: "notifications_vs_mora",
+        category: "notificaciones",
+        var_x: "_notif_count",
+        var_x_label: "Notificaciones recibidas",
+        var_y: "delinquency_probability",
+        var_y_label: "Probabilidad de mora",
+        method: "spearman",
+        coefficient: 0.412,
+        p_value: 0.002,
+        strength: "moderada",
+        direction: "positiva",
+        sample_size: 480,
+        headline: "Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)",
+        interpretation:
+          "Las alertas previas concentran hogares que requieren alivio tarifario preventivo.",
+      },
+    ],
+    key_findings: [
+      {
+        key: "hourly_peak_concentration",
+        dimension: "hora",
+        headline: "Hora crítica a las 19:00 (2.8x sobre el valle)",
+        detail: "La ventana punta concentra 34,2% del consumo diario medido.",
+        metric_label: "Relación pico / valle",
+        metric_value: "2.8x",
+      },
+      {
+        key: "segment_gap",
+        dimension: "segmento",
+        headline: "Brecha de 28.4 pts ICE entre Eficiente estable y Pico nocturno marcado",
+        detail: "Diferencia estructural de desempeño frente a pares.",
+        metric_label: "Brecha ICE",
+        metric_value: "28.4 pts",
+      },
+    ],
     assumptions: ["Tarifa de referencia 890 COP/kWh"],
     generated_at: "2026-11-30T20:00:00Z",
   };
@@ -225,7 +279,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(screen.getByRole("combobox")).toBeInTheDocument();
   });
 
-  it("epm.auditoria renders supervised payment_model metrics, mode, silhouette sweep, and NILM coherence", () => {
+  it("epm.auditoria renders supervised payment_model metrics, mode, silhouette sweep, NILM coherence, and correlations panel", async () => {
+    const user = userEvent.setup();
     const status = mockDataStatus();
     renderWithRouter(
       <EpmAuditoriaRoute
@@ -239,9 +294,26 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(screen.getByText("Modelo supervisado de salud de pago")).toBeInTheDocument();
     expect(screen.getByText(/Validación temporal prospectiva/i)).toBeInTheDocument();
     expect(screen.getByText("0,892")).toBeInTheDocument();
+    expect(screen.getByText("0,785")).toBeInTheDocument();
+    expect(screen.getByText("0,112")).toBeInTheDocument();
     expect(screen.getByText("84,2%")).toBeInTheDocument();
     expect(screen.getByText(/k=4: 0,570/i)).toBeInTheDocument();
     expect(screen.getByText(/Normalización estratificada por estrato/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Correlaciones y Hallazgos/i }));
+    expect(screen.getByText("Hora crítica a las 19:00 (2.8x sobre el valle)")).toBeInTheDocument();
+    expect(screen.getByText("Mayor consumo en punta reduce el ICE (ρ = -0.68)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Notificaciones" }));
+    expect(
+      screen.queryByText("Mayor consumo en punta reduce el ICE (ρ = -0.68)"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Mayor frecuencia de notificaciones coincide con mayor riesgo de mora (ρ = 0.41)"),
+    ).toBeInTheDocument();
   });
 
   it("epm.el-nino scales chart using sample_households without hardcoded 120 fallback", () => {

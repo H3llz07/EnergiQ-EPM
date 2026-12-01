@@ -4,9 +4,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
+  GitCompareArrows,
   Layers,
   Scale,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import {
   Bar,
@@ -36,6 +38,40 @@ const SUBINDEX_LABELS: Record<string, string> = {
 const MODEL_MODE_LABELS: Record<string, string> = {
   prospective_lag: "Validación temporal prospectiva (t-1 → t)",
   cross_sectional_fallback: "Modo transversal (un solo periodo)",
+};
+
+const CORRELATION_CATEGORIES = [
+  { id: "all", label: "Todas" },
+  { id: "consumo_hora", label: "Consumo / Hora" },
+  { id: "mora_riesgo", label: "Mora y Riesgo" },
+  { id: "senales_nilm", label: "Señales NILM" },
+  { id: "notificaciones", label: "Notificaciones" },
+] as const;
+
+const DIMENSION_LABELS: Record<string, string> = {
+  hora: "Perfil horario",
+  segmento: "Brecha entre segmentos",
+  notificaciones: "Notificaciones",
+  mora_riesgo: "Separación de ejes",
+};
+
+const STRENGTH_BADGES: Record<string, { label: string; className: string }> = {
+  fuerte: {
+    label: "Fuerte",
+    className: "bg-epm-tint border-[#CBE5D6] text-epm-deep",
+  },
+  moderada: {
+    label: "Moderada",
+    className: "bg-risk-medium-bg border-risk-medium-border text-risk-medium",
+  },
+  debil: {
+    label: "Débil",
+    className: "bg-subtle border-border-epm text-ink-muted",
+  },
+  nula: {
+    label: "Independiente",
+    className: "bg-canvas border-border-epm text-ink-muted",
+  },
 };
 
 function evaluateSpearmanStability(minRho: number | null): {
@@ -95,6 +131,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) {
   const status = loaderData;
   const [activeTab, setActiveTab] = useState<string>("modelos");
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
 
   const minSpearmanRho = useMemo<number | null>(() => {
     if (status.sensitivity.length === 0) return null;
@@ -122,6 +159,12 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
   }, [paymentModel]);
 
   const sweepEntries = Object.entries(status.silhouette_sweep ?? {});
+  const correlations = useMemo(() => status.correlations ?? [], [status.correlations]);
+  const keyFindings = status.key_findings ?? [];
+  const filteredCorrelations = useMemo(() => {
+    if (selectedCategory === "all") return correlations;
+    return correlations.filter((item) => item.category === selectedCategory);
+  }, [correlations, selectedCategory]);
 
   return (
     <AppShell
@@ -357,6 +400,164 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                         <strong className="text-ink">Rangos orientativos</strong>
                       </li>
                     </ul>
+                  </section>
+                </div>
+              ),
+            },
+            {
+              id: "correlaciones",
+              label: "Correlaciones y Hallazgos",
+              badge: String(correlations.length),
+              content: (
+                <div className="space-y-5">
+                  {keyFindings.length > 0 && (
+                    <section
+                      aria-label="Hallazgos clave de auditoría"
+                      className="grid md:grid-cols-3 gap-4"
+                    >
+                      {keyFindings.map((finding) => (
+                        <article
+                          key={finding.key}
+                          className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-2 shadow-[var(--shadow-card)]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-epm-tint border border-[#CBE5D6] px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep">
+                              <Sparkles className="size-3" aria-hidden="true" />
+                              {DIMENSION_LABELS[finding.dimension] ?? finding.dimension}
+                            </span>
+                            <span className="text-sm font-bold text-epm-primary tabular-nums">
+                              {finding.metric_value}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-ink leading-snug">
+                            {finding.headline}
+                          </h3>
+                          <p className="text-xs text-ink-muted leading-relaxed">{finding.detail}</p>
+                        </article>
+                      ))}
+                    </section>
+                  )}
+
+                  <section className="rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-epm pb-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <GitCompareArrows className="size-4 text-epm-deep" aria-hidden="true" />
+                          <h2 className="text-base font-bold text-ink">
+                            Correlaciones estadísticas y lectura ejecutiva (Spearman &rho;)
+                          </h2>
+                        </div>
+                        <p className="text-xs text-ink-muted mt-1">
+                          Evaluación no paramétrica sobre hogares suficientes para validar invarianza
+                          de tamaño, señales NILM, notificaciones y riesgo de pago.
+                        </p>
+                      </div>
+
+                      <div
+                        role="group"
+                        aria-label="Filtrar correlaciones por eje"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {CORRELATION_CATEGORIES.map((cat) => {
+                          const pressed = selectedCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              aria-pressed={pressed}
+                              onClick={() => setSelectedCategory(cat.id)}
+                              className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
+                                pressed
+                                  ? "bg-epm-deep text-white border-epm-deep"
+                                  : "bg-canvas text-ink-muted border-border-epm hover:text-ink hover:bg-subtle"
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {filteredCorrelations.length === 0 ? (
+                      <div className="rounded-xl border border-border-epm bg-canvas p-5 text-center space-y-1">
+                        <p className="text-sm font-semibold text-ink">
+                          Sin correlaciones disponibles en esta vista
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          Ejecuta el pipeline para calcular las correlaciones de Spearman sobre la
+                          cohorte suficiente.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid md:grid-cols-2 gap-4">
+                        {filteredCorrelations.map((item) => {
+                          const badge = STRENGTH_BADGES[item.strength] ?? STRENGTH_BADGES.nula;
+                          const magnitudePct = Math.min(50, Math.abs(item.coefficient) * 50);
+                          const isPositive = item.coefficient >= 0;
+                          const pLabel =
+                            item.p_value === null || item.p_value === undefined
+                              ? "p: N/D"
+                              : item.p_value < 0.001
+                                ? "p < 0,001"
+                                : `p = ${formatDec3(item.p_value)}`;
+
+                          return (
+                            <article
+                              key={item.key}
+                              className="rounded-xl border border-border-epm bg-canvas/60 p-4 space-y-3"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="text-sm font-bold text-ink leading-snug">
+                                  {item.headline}
+                                </h3>
+                                <span
+                                  className={`shrink-0 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+
+                              <p className="text-xs text-ink-muted leading-relaxed">
+                                {item.interpretation}
+                              </p>
+
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                                  <span>
+                                    {item.var_x_label} vs. {item.var_y_label}
+                                  </span>
+                                  <span className="font-bold text-ink tabular-nums">
+                                    &rho; = {formatDec3(item.coefficient)}
+                                  </span>
+                                </div>
+
+                                <div
+                                  className="relative h-2 w-full rounded-full bg-subtle overflow-hidden"
+                                  aria-hidden="true"
+                                >
+                                  <div className="absolute left-1/2 top-0 bottom-0 w-px bg-border-epm" />
+                                  <div
+                                    className={`absolute top-0 bottom-0 rounded-full ${
+                                      isPositive ? "bg-epm-primary" : "bg-risk-medium"
+                                    }`}
+                                    style={{
+                                      left: isPositive ? "50%" : `${50 - magnitudePct}%`,
+                                      width: `${Math.max(2, magnitudePct)}%`,
+                                    }}
+                                  />
+                                </div>
+
+                                <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+                                  <span>{pLabel}</span>
+                                  <span>n = {formatInt(item.sample_size)} hogares</span>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
                 </div>
               ),

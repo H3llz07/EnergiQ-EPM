@@ -11,6 +11,7 @@ from pathlib import Path
 
 import polars as pl
 
+from energiq.analytics.correlations import compute_portfolio_correlations
 from energiq.analytics.end_uses import estimate_end_uses_two_layers
 from energiq.analytics.ice import compute_ice_scores
 from energiq.analytics.recommendations import generate_recommendations
@@ -179,6 +180,13 @@ def run_full_pipeline(
         else 0.0
     )
 
+    corr_res = compute_portfolio_correlations(
+        households_df=households_ice,
+        hourly_profiles_df=seg_res.hourly_profiles,
+        notifications_df=notifications_df,
+        peak_hours=tuple(cfg.el_nino.peak_hours),
+    )
+
     audit_metrics = {
         "dataset_mode": dataset_mode,
         "total_households": total_hh,
@@ -193,6 +201,8 @@ def run_full_pipeline(
         "silhouette_sweep": seg_res.silhouette_sweep,
         "payment_model": tariff_risk_res.model_metrics,
         "avg_nilm_coherence": avg_coherence,
+        "correlations": corr_res.correlations,
+        "key_findings": corr_res.key_findings,
         "assumptions": assumptions,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
