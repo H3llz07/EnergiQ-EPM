@@ -1,0 +1,171 @@
+from datetime import datetime, timedelta
+
+import polars as pl
+import pytest
+
+from energiq.features.ami_features import extract_ami_features
+
+
+def _build_hourly_series(
+    household_id: str,
+    hours: int,
+    scale: float = 1.0,
+    spike_hour_index: int | None = None,
+    with_quality: bool = True,
+) -> list[dict[str, object]]:
+    start = datetime(2026, 10, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    for idx in range(hours):
+        ts = start + timedelta(hours=idx)
+        hour = ts.hour
+        if 0 <= hour <= 5:
+            base = 0.25
+        elif 18 <= hour <= 20:
+            base = 1.40
+        else:
+            base = 0.65
+        # Small deterministic day-to-day jitter so MAD > 0
+        jitter = 0.02 * ((idx // 24) % 3 - 1)
+        active = max(0.0, (base + jitter) * scale)
+        if spike_hour_index is not None and idx == spike_hour_index:
+            active = base * scale * 8.0
+        row: dict[str, object] = {
+            "household_id": household_id,
+            "timestamp": ts,
+            "active_kwh": active,
+        }
+        if with_quality:
+            row["reactive_kwh"] = active * 0.20
+            row["voltage_v"] = 120.0 + (0.5 if hour % 2 == 0 else -0.5)
+            row["current_a"] = active * 8.0
+        rows.append(row)
+    return rows
+
+
+def test_ami_features_size_invariance_and_normalized_curve() -> None:
+    rows = _build_hourly_series("HH_BASE", 168, scale=1.0) + _build_hourly_series(
+        "HH_DOUBLE", 168, scale=2.0
+    )
+    ami_df = pl.DataFrame(rows)
+
+    result = extract_ami_features(ami_df.lazy(), peak_hours=[18, 19, 20])
+    feats = result.household_features.sort("household_id")
+
+    assert feats.height == 2
+    assert feats["coverage_status"].to_list() == ["sufficient", "sufficient"]
+
+    row_base = feats.filter(pl.col("household_id") == "HH_BASE").row(0, named=True)
+    row_double = feats.filter(pl.col("household_id") == "HH_DOUBLE").row(0, named=True)
+
+    assert row_double["monthly_kwh"] == pytest.approx(row_base["monthly_kwh"] * 2.0, rel=1e-6)
+    assert row_double["peak_share"] == pytest.approx(row_base["peak_share"], rel=1e-6)
+    assert row_double["load_factor"] == pytest.approx(row_base["load_factor"], rel=1e-6)
+    assert row_double["night_base_ratio"] == pytest.approx(row_base["night_base_ratio"], rel=1e-6)
+    assert row_double["volatility_cv"] == pytest.approx(row_base["volatility_cv"], rel=1e-6)
+    assert row_base["power_factor_mean"] is not None
+    assert row_base["voltage_deviation_pct"] is not None
+
+    curve_base = result.hourly_profiles.filter(pl.col("household_id") == "HH_BASE")
+    curve_double = result.hourly_profiles.filter(pl.col("household_id") == "HH_DOUBLE")
+    assert curve_base.height == 24
+    assert curve_base["normalized_share"].sum() == pytest.approx(1.0, abs=1e-6)
+    assert curve_base.sort("hour")["normalized_share"].to_list() == pytest.approx(
+        curve_double.sort("hour")["normalized_share"].to_list(), abs=1e-6
+    )
+
+
+def test_ami_features_edge_cases_under_72h_zero_kwh_and_mad_zero() -> None:
+    short_rows = _build_hourly_series("HH_SHORT", 48, scale=1.0, with_quality=False)
+    zero_rows = [
+        {
+            "household_id": "HH_ZERO",
+            "timestamp": datetime(2026, 10, 1, 0, 0, 0) + timedelta(hours=i),
+            "active_kwh": 0.0,
+        }
+        for i in range(120)
+    ]
+    flat_rows = [
+        {
+            "household_id": "HH_FLAT",
+            "timestamp": datetime(2026, 10, 1, 0, 0, 0) + timedelta(hours=i),
+            "active_kwh": 0.5,
+        }
+        for i in range(120)
+    ]
+    ami_df = pl.DataFrame(short_rows + zero_rows + flat_rows)
+
+    result = extract_ami_features(ami_df.lazy(), peak_hours=[18, 19, 20])
+    by_id = {r["household_id"]: r for r in result.household_features.iter_rows(named=True)}
+
+    assert by_id["HH_SHORT"]["coverage_status"] == "insufficient"
+    assert by_id["HH_ZERO"]["coverage_status"] == "insufficient"
+    assert by_id["HH_ZERO"]["monthly_kwh"] == 0.0
+    assert by_id["HH_ZERO"]["peak_share"] == 0.0
+    assert by_id["HH_ZERO"]["load_factor"] == 0.0
+    assert by_id["HH_ZERO"]["night_base_ratio"] == 0.0
+    assert by_id["HH_FLAT"]["coverage_status"] == "sufficient"
+    assert by_id["HH_FLAT"]["anomaly_count"] == 0
+    assert by_id["HH_FLAT"]["power_factor_mean"] is None
+
+    # No NaN or infinite values anywhere in numeric columns
+    for col in ("monthly_kwh", "peak_share", "load_factor", "night_base_ratio", "volatility_cv"):
+        assert result.household_features[col].is_nan().sum() == 0
+        assert result.household_features[col].is_infinite().sum() == 0
+
+
+def test_ami_features_detects_mad_anomaly_spike() -> None:
+    # 10 days = 240 hours; inject spike on day 5 at hour 19 (idx = 5*24 + 19 = 139)
+    rows = _build_hourly_series("HH_SPIKE", 240, scale=1.0, spike_hour_index=139)
+    ami_df = pl.DataFrame(rows)
+
+    result = extract_ami_features(ami_df.lazy(), peak_hours=[18, 19, 20])
+    feat = result.household_features.row(0, named=True)
+
+    assert feat["anomaly_count"] >= 1
+    assert result.anomaly_events.height >= 1
+    event = result.anomaly_events.sort("z_score", descending=True).row(0, named=True)
+    assert event["household_id"] == "HH_SPIKE"
+    assert event["hour"] == 19
+    assert event["z_score"] > 3.5
+    assert "pico" in event["reason"].lower() or "anómalo" in event["reason"].lower()
+
+    hour_19_profile = result.hourly_profiles.filter(
+        (pl.col("household_id") == "HH_SPIKE") & (pl.col("hour") == 19)
+    ).row(0, named=True)
+    assert hour_19_profile["is_anomaly"] is True
+
+
+def test_ami_features_preserves_solar_export_and_impulse_signals() -> None:
+    start = datetime(2026, 10, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    for idx in range(168):
+        ts = start + timedelta(hours=idx)
+        hour = ts.hour
+        if 10 <= hour <= 14:
+            # Net export back to the grid during sunny hours (negative active_kwh)
+            active = -0.35
+        elif 18 <= hour <= 20:
+            active = 0.60
+        else:
+            active = 0.22
+        if idx in (25, 73, 121):
+            # Short high-power shower-like spikes
+            active = 3.10
+        rows.append(
+            {
+                "household_id": "HH_SOLAR",
+                "timestamp": ts,
+                "active_kwh": active,
+                "reactive_kwh": 0.14 if 9 <= hour <= 17 else 0.04,
+            }
+        )
+
+    result = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20])
+    feat = result.household_features.row(0, named=True)
+
+    assert feat["coverage_status"] == "sufficient"
+    assert feat["solar_export_kwh"] > 0.0
+    assert feat["solar_export_share"] > 0.0
+    assert feat["short_spike_intensity"] > 0.0
+    assert feat["reactive_intensity"] > 0.0
+    assert (result.hourly_profiles["household_kwh"] >= 0.0).all()
