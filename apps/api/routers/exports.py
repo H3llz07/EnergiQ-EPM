@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from apps.api.config import settings
 from apps.api.deps import get_config, get_store
 from apps.api.store import ArtifactStore
+from energiq.analytics.recommendations import build_portfolio_csv_text
 from energiq.analytics.simulation import build_el_nino_scenarios_rows
 from energiq.config import EnergiQConfig
 from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
@@ -99,4 +100,34 @@ def export_el_nino_csv(
         headers={
             "Content-Disposition": f'attachment; filename="{OUTPUT_FILES["el_nino_scenarios"]}"'
         },
+    )
+
+
+@router.get("/api/exports/portafolio.csv")
+def export_portfolio_csv(store: ArtifactStore = Depends(get_store)) -> StreamingResponse:
+    precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["portfolio"]
+    audit_exists = (store.data_path / ARTIFACT_FILES["audit_metrics"]).exists()
+
+    if store.has_artifacts() or audit_exists:
+        store.assert_dataset_mode_allowed(settings.DATASET_MODE)
+        try:
+            recs_df = store.load_recommendations()
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Artefacto de recomendaciones no disponible para exportar portafolio.",
+            ) from exc
+        csv_text = build_portfolio_csv_text(recs_df)
+    elif precomputed.exists() and settings.DATASET_MODE != "synthetic_demo":
+        csv_text = precomputed.read_text(encoding="utf-8")
+    else:
+        raise HTTPException(
+            status_code=503,
+            detail="Artefactos de cartera no disponibles para exportar portafolio.csv.",
+        )
+
+    return StreamingResponse(
+        _stream_utf8_bom_text(csv_text),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{OUTPUT_FILES["portfolio"]}"'},
     )

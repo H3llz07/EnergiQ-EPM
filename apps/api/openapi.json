@@ -1606,6 +1606,25 @@
         ]
       }
     },
+    "/api/exports/portafolio.csv": {
+      "get": {
+        "operationId": "export_portfolio_csv_api_exports_portafolio_csv_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export Portfolio Csv",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
     "/api/households/{household_id}": {
       "get": {
         "operationId": "get_household_detail_api_households__household_id__get",

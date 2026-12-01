@@ -1,34 +1,50 @@
-# Provisional mapping — adjust column names on Tuesday after running `uv run energiq audit`
+# Adaptive schema mapping supporting both EPM real CSVs (data/raw/epm/) and synthetic_demo (data/raw/synthetic/)
 ami:
-  file_glob: "*ami*.csv"
-  fallback_glob: "*ami*.parquet"
+  file_glob: "*consum*.csv"
+  fallback_glob:
+    - "*ami*.csv"
+    - "*ami*.parquet"
   columns:
-    household_id: "household_id"
-    timestamp: "timestamp"
-    active_kwh: "active_kwh"
-    # Optional columns — if missing in real EPM data, power quality subindex is automatically disabled
-    export_kwh: ["export_kwh", "energia_exportada", "kwh_exportado", "inyeccion_kwh"]
+    household_id: ["id_service", "household_id"]
+    timestamp: ["date", "timestamp"]
+    active_kwh: ["cons", "active_kwh"]
+    # Optional columns — if missing, power quality subindex is automatically disabled
+    export_kwh: ["injec", "export_kwh", "energia_exportada", "kwh_exportado", "inyeccion_kwh"]
     reactive_kwh: "reactive_kwh"
+    reactive_in: "reactive_in"
+    reactive_cap: "reactive_cap"
+    reactive_ex_kwh: ["reactive_ex", "reactive_ex_kwh"]
     voltage_v: "voltage_v"
+    va: "va"
+    vb: "vb"
     current_a: "current_a"
+    ia: "ia"
+    ib: "ib"
 
 billing:
   file_glob: "*factur*.csv"
   fallback_glob: "*billing*.parquet"
   columns:
-    household_id: "household_id"
-    billing_period: "billing_period"
-    bill_amount_cop: "bill_amount_cop"
+    household_id: ["id_service", "household_id"]
+    billing_period: ["billing_period", "date"]
+    bill_amount_cop: ["bill_amount_cop", "payment_value"]
     tariff_code: "tariff_code"
     subsidy_cop: "subsidy_cop"
-    payment_status: "payment_status"
+    payment_status: ["payment_status", "state"]
     days_overdue: "days_overdue"
+    date_expiration: "date_expiration"
+    date_payment: "date_payment"
+    concepts: "concepts"
 
 customers:
-  file_glob: "*client*.csv"
-  fallback_glob: "*customers*.parquet"
+  file_glob: "*cuent*.csv"
+  fallback_glob:
+    - "*client*.csv"
+    - "*customers*.parquet"
   columns:
-    household_id: "household_id"
+    household_id: ["id_service", "household_id"]
+    account_id: "id_account"
+    account_category: "account_category"
     stratum: "stratum"
     municipality: "municipality"
 
@@ -36,7 +52,22 @@ notifications:
   file_glob: "*notif*.csv"
   fallback_glob: "*notifications*.parquet"
   columns:
-    household_id: "household_id"
+    household_id: ["id_service", "household_id"]
     sent_at: "sent_at"
     channel: "channel"
     message_type: "message_type"
+
+delinquency:
+  file_glob: "*mora*.csv"
+  fallback_glob: "*delinquency*.parquet"
+  columns:
+    bill_id: ["id_bill", "bill_id"]
+    due_date: "due_date"
+    days: "days"
+
+payment_links:
+  file_glob: "*fecha_pago*.csv"
+  fallback_glob: "*payment_links*.parquet"
+  columns:
+    bill_id: ["id_bill", "bill_id"]
+    household_id: ["id_service", "household_id"]

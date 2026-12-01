@@ -1,5 +1,6 @@
 .git/
 .venv/
+datos-reto/
 data/raw/
 data/interim/
 apps/web/node_modules/

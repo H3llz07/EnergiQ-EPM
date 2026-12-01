@@ -128,7 +128,7 @@ def evaluate_weight_scheme(
     ranks_alt = rankdata(-alt_scores, method="average")
     mean_shift = float(np.mean(np.abs(ranks_base - ranks_alt)))
 
-    top_k = min(20, n)
+    top_k = min(20, n) if n >= 40 else min(n, max(5, round(n * 0.30)))
     top_base = set(np.argsort(-base_scores)[:top_k].tolist())
     top_alt = set(np.argsort(-alt_scores)[:top_k].tolist())
     top_agreement = len(top_base.intersection(top_alt)) / float(top_k)

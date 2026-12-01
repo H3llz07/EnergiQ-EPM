@@ -14,7 +14,7 @@ import polars as pl
 from energiq.analytics.correlations import compute_portfolio_correlations
 from energiq.analytics.end_uses import estimate_end_uses_two_layers
 from energiq.analytics.ice import compute_ice_scores
-from energiq.analytics.recommendations import generate_recommendations
+from energiq.analytics.recommendations import build_portfolio_csv_text, generate_recommendations
 from energiq.analytics.segmentation import segment_households
 from energiq.analytics.simulation import build_el_nino_scenarios_rows
 from energiq.analytics.tariff_risk import evaluate_supervised_tariff_risk
@@ -80,6 +80,7 @@ def run_full_pipeline(
     customers_df = bundle.customers.collect() if bundle.customers is not None else None
     billing_df = bundle.billing.collect() if bundle.billing is not None else None
     notifications_df = bundle.notifications.collect() if bundle.notifications is not None else None
+    open_arrears_df = bundle.open_arrears.collect() if bundle.open_arrears is not None else None
 
     ice_res = compute_ice_scores(features_res.household_features, customers=customers_df)
     seg_res = segment_households(ice_res.scores, features_res.hourly_profiles)
@@ -93,6 +94,7 @@ def run_full_pipeline(
         tariff_shock_pct=shock_pct,
         tariff_cop_per_kwh=cfg.el_nino.tariff_cop_per_kwh,
         notifications_df=notifications_df,
+        open_arrears_df=open_arrears_df,
     )
     tariff_risk_df = tariff_risk_res.scores
 
@@ -250,6 +252,12 @@ def run_full_pipeline(
     writer.writerows(nino_rows)
     nino_csv_path = outputs_dir / OUTPUT_FILES["el_nino_scenarios"]
     _atomic_write_bytes(nino_csv_path, ("\ufeff" + buf.getvalue()).encode("utf-8"))
+
+    portfolio_csv_path = outputs_dir / OUTPUT_FILES["portfolio"]
+    _atomic_write_bytes(
+        portfolio_csv_path,
+        ("\ufeff" + build_portfolio_csv_text(recs_df)).encode("utf-8"),
+    )
 
     return PipelineSummary(
         dataset_mode=dataset_mode,

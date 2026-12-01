@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 class TableMapping(BaseModel):
     file_glob: str
-    fallback_glob: str | None = None
+    fallback_glob: str | list[str] | None = None
     columns: dict[str, str | list[str]]
 
 
@@ -18,6 +18,8 @@ class SchemaMappingConfig(BaseModel):
     billing: TableMapping
     customers: TableMapping
     notifications: TableMapping
+    delinquency: TableMapping | None = None
+    payment_links: TableMapping | None = None
 
 
 class OfferItem(BaseModel):
@@ -30,6 +32,7 @@ class OfferItem(BaseModel):
     saving_kwh_pct_max: float = Field(ge=0.0, le=1.0)
     peak_shift_pct: float = Field(ge=0.0, le=1.0)
     estimated_cost_cop: int = Field(ge=0)
+    is_official_epm: bool = True
 
     @model_validator(mode="after")
     def validate_saving_bounds(self) -> "OfferItem":

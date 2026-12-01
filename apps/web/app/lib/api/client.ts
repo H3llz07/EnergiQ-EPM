@@ -178,4 +178,8 @@ export const apiClient = {
   getElNinoCsvUrl(): string {
     return `${getApiBaseUrl()}/api/exports/el-nino.csv`;
   },
+
+  getPortfolioCsvUrl(): string {
+    return `${getApiBaseUrl()}/api/exports/portafolio.csv`;
+  },
 };

@@ -1,58 +1,84 @@
-# Provisional Colombian residential efficiency & flexibility portfolio (validate against EPM catalog on Tuesday)
-provisional: true
-tariff_cop_per_kwh: 890
+# Official EPM residential product portfolio (6 official codes + 2 curated data-justified proposals)
+provisional: false
+tariff_cop_per_kwh: 770
 offers:
-  - id: "OFF_PEAK_SHIFT"
-    title: "Desplazamiento de cargas de lavado y planchado fuera de punta"
-    category: "flexibilidad"
-    description: "Trasladar ciclos de alto consumo fuera de la ventana 18:00–21:00 hacia horas valle."
-    eligibility_rule: "pico_nocturno_high"
-    saving_kwh_pct_min: 0.04
-    saving_kwh_pct_max: 0.08
-    peak_shift_pct: 0.22
-    estimated_cost_cop: 0
-  - id: "OFF_STANDBY_AUDIT"
-    title: "Control de consumo fantasma y carga base nocturna"
+  - id: "EFICIENCIA"
+    title: "Eficiencia energética (diagnóstico energético profundo)"
     category: "eficiencia"
-    description: "Uso de regletas inteligentes o desconexión nocturna de equipos en espera (00:00–05:00)."
-    eligibility_rule: "carga_base_high"
+    description: "Visita técnica que identifica dónde se pierde energía en el hogar y qué cambiar para consumir menos."
+    eligibility_rule: "eficiencia_profunda"
+    saving_kwh_pct_min: 0.08
+    saving_kwh_pct_max: 0.14
+    peak_shift_pct: 0.14
+    estimated_cost_cop: 120000
+    is_official_epm: true
+  - id: "SOLAR"
+    title: "Solar"
+    category: "autogeneracion"
+    description: "Paneles en el techo para que el hogar genere su propia energía."
+    eligibility_rule: "solar_techo_viable"
+    saving_kwh_pct_min: 0.35
+    saving_kwh_pct_max: 0.55
+    peak_shift_pct: 0.18
+    estimated_cost_cop: 4500000
+    is_official_epm: true
+  - id: "SOLAR_COMUNITARIA"
+    title: "Solar comunitaria (VPP)"
+    category: "flexibilidad"
+    description: "Participar en una planta solar virtual o en programas de respuesta de la demanda, sin instalar nada en casa."
+    eligibility_rule: "solar_comunitaria_vpp"
+    saving_kwh_pct_min: 0.10
+    saving_kwh_pct_max: 0.18
+    peak_shift_pct: 0.24
+    estimated_cost_cop: 0
+    is_official_epm: true
+  - id: "SOLAR_BATERIAS"
+    title: "Solar + Baterías"
+    category: "almacenamiento"
+    description: "Paneles con almacenamiento para usar la energía generada en otros momentos del día."
+    eligibility_rule: "solar_baterias_almacenamiento"
+    saving_kwh_pct_min: 0.28
+    saving_kwh_pct_max: 0.45
+    peak_shift_pct: 0.38
+    estimated_cost_cop: 7500000
+    is_official_epm: true
+  - id: "EPM_A_TU_PUERTA"
+    title: "EPM a tu puerta"
+    category: "servicios_hogar"
+    description: "Servicios técnicos para el hogar: instalación, reparación y mantenimiento de electro y gasodomésticos; reparación de redes internas de agua, gas y energía; y asistencias contra imprevistos 24/7 por suscripción."
+    eligibility_rule: "epm_a_tu_puerta_tecnico"
+    saving_kwh_pct_min: 0.06
+    saving_kwh_pct_max: 0.12
+    peak_shift_pct: 0.10
+    estimated_cost_cop: 85000
+    is_official_epm: true
+  - id: "PREPAGO"
+    title: "Energía prepago"
+    category: "gestion_pago"
+    description: "Pagar la energía por adelantado y controlar el gasto."
+    eligibility_rule: "prepago_control_mora"
     saving_kwh_pct_min: 0.05
     saving_kwh_pct_max: 0.10
-    peak_shift_pct: 0.06
-    estimated_cost_cop: 95000
-  - id: "OFF_COOLING_SEAL"
-    title: "Mantenimiento y ajuste térmico de refrigeración"
-    category: "eficiencia"
-    description: "Limpieza de serpentín, revisión de empaques y ajuste de termostato en nevera."
-    eligibility_rule: "carga_base_high"
-    saving_kwh_pct_min: 0.06
-    saving_kwh_pct_max: 0.11
     peak_shift_pct: 0.08
-    estimated_cost_cop: 45000
-  - id: "OFF_LED_UPGRADE"
-    title: "Migración integral a iluminación LED de alta eficacia"
-    category: "eficiencia"
-    description: "Reemplazo de luminarias halógenas o fluorescentes en zonas de uso nocturno."
-    eligibility_rule: "pico_nocturno_high"
-    saving_kwh_pct_min: 0.04
-    saving_kwh_pct_max: 0.07
-    peak_shift_pct: 0.12
-    estimated_cost_cop: 120000
-  - id: "OFF_REACTIVE_CHECK"
-    title: "Revisión de factor de potencia y cargas motoras"
-    category: "calidad_electrica"
-    description: "Inspección de electrodomésticos con alto componente reactivo o variaciones de tensión."
-    eligibility_rule: "calidad_electrica_low"
-    saving_kwh_pct_min: 0.03
-    saving_kwh_pct_max: 0.06
-    peak_shift_pct: 0.05
-    estimated_cost_cop: 60000
-  - id: "OFF_TARIFF_SHIELD"
-    title: "Plan de acompañamiento preventivo ante alza tarifaria"
-    category: "proteccion_tarifaria"
-    description: "Alertas tempranas de umbral semanal y asesoría personalizada para contener la factura."
-    eligibility_rule: "tariff_risk_elevated"
-    saving_kwh_pct_min: 0.04
-    saving_kwh_pct_max: 0.09
-    peak_shift_pct: 0.10
     estimated_cost_cop: 0
+    is_official_epm: true
+  - id: "CONTROL_REACTIVA"
+    title: "Control y compensación de energía reactiva"
+    category: "calidad_electrica"
+    description: "Propuesta nueva EPM: diagnóstico y corrección de factor de potencia y cargas motoras para eliminar recargos recurrentes por energía reactiva en exceso."
+    eligibility_rule: "reactiva_penalizada"
+    saving_kwh_pct_min: 0.04
+    saving_kwh_pct_max: 0.08
+    peak_shift_pct: 0.06
+    estimated_cost_cop: 140000
+    is_official_epm: false
+  - id: "ESCUDO_TARIFARIO"
+    title: "Escudo tarifario y alertas de consumo"
+    category: "proteccion_tarifaria"
+    description: "Propuesta nueva EPM: alertas tempranas de umbral semanal y acompañamiento preventivo para controlar la factura antes de caer en mora."
+    eligibility_rule: "escudo_tarifario_preventivo"
+    saving_kwh_pct_min: 0.05
+    saving_kwh_pct_max: 0.09
+    peak_shift_pct: 0.12
+    estimated_cost_cop: 0
+    is_official_epm: false

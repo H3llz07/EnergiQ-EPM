@@ -89,6 +89,14 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
               <ArrowUpRight className="size-3.5" aria-hidden="true" />
             </Link>
             <a
+              href={apiClient.getPortfolioCsvUrl()}
+              download="portafolio.csv"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-epm-primary/30 bg-epm-tint text-epm-deep text-xs font-semibold hover:bg-epm-primary/15 transition-colors"
+            >
+              <Download className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              <span>Descargar portafolio (CSV)</span>
+            </a>
+            <a
               href={apiClient.getIceTableCsvUrl()}
               download="tabla_ice_hogares.csv"
               className="inline-flex items-center gap-2 ps-4 pe-4 py-2 rounded-full bg-epm-primary text-white text-xs font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
