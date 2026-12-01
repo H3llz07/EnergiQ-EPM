@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: energiq-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.api
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATASET_MODE
+        value: synthetic_demo
+      - key: DATA_PATH
+        value: /app/data/processed
+      - key: OUTPUTS_PATH
+        value: /app/outputs
+      - key: CONFIG_PATH
+        value: /app/configs
+      - key: ALLOWED_ORIGINS
+        value: '["https://energiq.vercel.app","http://localhost:5173"]'

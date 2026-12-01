@@ -1,0 +1,38 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    DATASET_MODE=synthetic_demo \
+    DATA_PATH=/app/data/processed \
+    OUTPUTS_PATH=/app/outputs \
+    CONFIG_PATH=/app/configs
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir uv \
+    && useradd --create-home --shell /bin/sh energiq
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --python 3.12
+
+COPY README.md* QUICKGUIDE.md ./
+COPY src ./src
+COPY apps/api ./apps/api
+COPY configs ./configs
+
+RUN uv sync --frozen --no-dev --python 3.12 \
+    && mkdir -p /app/data/raw /app/data/processed /app/outputs \
+    && uv run energiq generate-synthetic --output-dir /tmp/energiq_seed \
+    && uv run energiq run --raw-dir /tmp/energiq_seed --config-dir /app/configs --processed-dir /app/data/processed --outputs-dir /app/outputs --dataset-mode synthetic_demo \
+    && rm -rf /tmp/energiq_seed \
+    && chown -R energiq:energiq /app
+
+USER energiq
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=3)"
+
+CMD ["sh", "-c", "if [ \"$DATASET_MODE\" = \"synthetic_demo\" ] && [ ! -f \"$DATA_PATH/audit_metrics.json\" ]; then uv run energiq generate-synthetic --output-dir /tmp/energiq_seed && uv run energiq run --raw-dir /tmp/energiq_seed --config-dir \"$CONFIG_PATH\" --processed-dir \"$DATA_PATH\" --outputs-dir \"$OUTPUTS_PATH\" --dataset-mode synthetic_demo && rm -rf /tmp/energiq_seed; fi && exec uv run uvicorn apps.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
