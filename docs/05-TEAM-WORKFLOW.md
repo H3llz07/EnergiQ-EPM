@@ -7,7 +7,7 @@
 | **Bloque B** | Julian (`@H3llz07`) | `synthetic/`, `audit/`, `analytics/{tariff_risk,end_uses,recommendations,simulation,explainer}.py` | `el_nino.py`, `exports.py`, `households.py` | `epm.el-nino.tsx`, `household.detail.tsx` (`EQ-07`–`EQ-10`) |
 
 ## 2. Flujo Git y Protección de `main`
-- Repositorio `H3llz07/EnergiQ` con `main` protegida: todo cambio entra vía PR con `Closes #<issue>` y CI en verde (`hooks-and-lint`, `python-tests`, `web-typecheck-and-openapi`).
+- Repositorio `H3llz07/EnergiQ-EPM` con `main` protegida: todo cambio entra vía PR con `Closes #<issue>` y CI en verde (`hooks-and-lint`, `python-tests`, `web-typecheck-and-openapi`).
 - **Auto-merge (Squash)** habilitado con `0` approvals humanos requeridos y borrado automático de rama para no bloquear entregas en paralelo.
 - Ramas cortas (`<24h`): `<type>/<dev>/<scope>-<slug>` (`feat/julian/...`, `feat/jhonatan/...`).
 
