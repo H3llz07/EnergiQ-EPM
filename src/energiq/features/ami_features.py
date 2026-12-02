@@ -6,10 +6,154 @@ import polars as pl
 
 MIN_SUFFICIENT_HOURS = 72
 MAD_SIGMA_FACTOR = 1.4826
+IQR_SIGMA_FACTOR = 0.7413
 MAD_ANOMALY_THRESHOLD = 4.0
+MAD_SCALE_REL_FLOOR = 0.10
+MAD_SCALE_EXP_REF_KW = 0.15
+MAD_SCALE_ABS_FLOOR_KW = 0.02
+MIN_ABS_DEV_POS_KW = 0.15
+MIN_ABS_DEV_NEG_KW = 0.08
+SOLAR_MIDDAY_MIN_HOUR = 9
+SOLAR_MIDDAY_MAX_HOUR = 16
+SOLAR_NET_ZERO_MEDIAN_KW = 0.02
+SOLAR_MIDDAY_MIN_DEV_KW = 0.25
 MAD_EPSILON = 1e-9
 HOURS_PER_MONTH = 720.0
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
+
+
+def _apply_mad_anomaly_scoring(
+    lf: pl.LazyFrame,
+    entity_keys: list[str],
+    *,
+    has_solar_column: bool,
+) -> pl.LazyFrame:
+    """Apply seasonal/regime-aware hybrid MAD/IQR scoring with physical and solar floors."""
+    q_keys = [*entity_keys, "quarter_bucket", "is_weekend", "hour"]
+    r_keys = [*entity_keys, "is_weekend", "hour"]
+    h_keys = [*entity_keys, "hour"]
+
+    solar_home_expr = (
+        (pl.col("solar_export_kwh").sum().over(entity_keys) > 0.0)
+        if has_solar_column
+        else pl.lit(False)
+    )
+
+    return (
+        lf.with_columns(
+            pl.len().over(q_keys).alias("_q_n"),
+            pl.col("active_kwh").median().over(q_keys).alias("_q_med"),
+            (
+                pl.col("active_kwh").quantile(0.75, interpolation="linear").over(q_keys)
+                - pl.col("active_kwh").quantile(0.25, interpolation="linear").over(q_keys)
+            ).alias("_q_iqr"),
+            pl.len().over(r_keys).alias("_r_n"),
+            pl.col("active_kwh").median().over(r_keys).alias("_r_med"),
+            (
+                pl.col("active_kwh").quantile(0.75, interpolation="linear").over(r_keys)
+                - pl.col("active_kwh").quantile(0.25, interpolation="linear").over(r_keys)
+            ).alias("_r_iqr"),
+            pl.col("active_kwh").median().over(h_keys).alias("_h_med"),
+            (
+                pl.col("active_kwh").quantile(0.75, interpolation="linear").over(h_keys)
+                - pl.col("active_kwh").quantile(0.25, interpolation="linear").over(h_keys)
+            ).alias("_h_iqr"),
+            pl.col("active_kwh")
+            .quantile(0.75, interpolation="linear")
+            .over(entity_keys)
+            .fill_null(0.0)
+            .alias("_hh_p75_kw"),
+            solar_home_expr.alias("_is_solar_home"),
+        )
+        .with_columns(
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_q_med"))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_r_med"))
+            .otherwise(pl.col("_h_med"))
+            .alias("expected_kwh"),
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_q_iqr"))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_r_iqr"))
+            .otherwise(pl.col("_h_iqr"))
+            .fill_null(0.0)
+            .alias("_iqr_kwh"),
+        )
+        .with_columns(
+            (pl.col("active_kwh") - pl.col("expected_kwh")).alias("_signed_dev"),
+            (pl.col("active_kwh") - pl.col("expected_kwh")).abs().alias("_abs_dev"),
+            (
+                pl.col("_is_solar_home")
+                & pl.col("hour").is_between(SOLAR_MIDDAY_MIN_HOUR, SOLAR_MIDDAY_MAX_HOUR)
+                & (pl.col("expected_kwh") <= SOLAR_NET_ZERO_MEDIAN_KW)
+            ).alias("_is_solar_midday_net_zero"),
+        )
+        .with_columns(
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_abs_dev").median().over(q_keys))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_abs_dev").median().over(r_keys))
+            .otherwise(pl.col("_abs_dev").median().over(h_keys))
+            .alias("mad_kwh")
+        )
+        .with_columns(
+            pl.when(pl.col("_is_solar_midday_net_zero") & (pl.col("_signed_dev") > 0.0))
+            .then(
+                pl.max_horizontal(
+                    MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
+                    IQR_SIGMA_FACTOR * pl.col("_iqr_kwh"),
+                    0.25 * pl.col("_hh_p75_kw"),
+                    pl.lit(0.06),
+                )
+            )
+            .otherwise(
+                pl.max_horizontal(
+                    MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
+                    IQR_SIGMA_FACTOR * pl.col("_iqr_kwh"),
+                    MAD_SCALE_REL_FLOOR
+                    * pl.max_horizontal(pl.col("expected_kwh"), pl.lit(MAD_SCALE_EXP_REF_KW)),
+                    pl.lit(MAD_SCALE_ABS_FLOOR_KW),
+                )
+            )
+            .alias("_robust_scale")
+        )
+        .with_columns(
+            (pl.col("_signed_dev") / pl.col("_robust_scale")).alias("z_score"),
+            pl.when(pl.col("_signed_dev") < 0.0)
+            .then(pl.lit(MIN_ABS_DEV_NEG_KW))
+            .when(pl.col("_is_solar_midday_net_zero"))
+            .then(pl.max_horizontal(pl.lit(SOLAR_MIDDAY_MIN_DEV_KW), 0.75 * pl.col("_hh_p75_kw")))
+            .otherwise(pl.max_horizontal(pl.lit(MIN_ABS_DEV_POS_KW), 0.50 * pl.col("_hh_p75_kw")))
+            .alias("_min_physical_dev"),
+        )
+        .with_columns(
+            (
+                (pl.col("z_score").abs() > MAD_ANOMALY_THRESHOLD)
+                & (pl.col("_abs_dev") >= pl.col("_min_physical_dev"))
+            ).alias("is_anomaly_reading")
+        )
+        .drop(
+            [
+                "_q_n",
+                "_q_med",
+                "_q_iqr",
+                "_r_n",
+                "_r_med",
+                "_r_iqr",
+                "_h_med",
+                "_h_iqr",
+                "_iqr_kwh",
+                "_hh_p75_kw",
+                "_is_solar_home",
+                "_signed_dev",
+                "_abs_dev",
+                "_is_solar_midday_net_zero",
+                "_robust_scale",
+                "_min_physical_dev",
+            ]
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -56,51 +200,12 @@ def extract_ami_features(
         export_expr.alias("solar_export_kwh"),
     )
 
-    # 1. Seasonal quarterly + regime-aware MAD via Polars window expressions (no multi-join)
-    q_keys = ["household_id", "quarter_bucket", "is_weekend", "hour"]
-    r_keys = ["household_id", "is_weekend", "hour"]
-    h_keys = ["household_id", "hour"]
-
-    scored = (
-        enriched.with_columns(
-            pl.len().over(q_keys).alias("_q_n"),
-            pl.col("active_kwh").median().over(q_keys).alias("_q_med"),
-            pl.len().over(r_keys).alias("_r_n"),
-            pl.col("active_kwh").median().over(r_keys).alias("_r_med"),
-            pl.col("active_kwh").median().over(h_keys).alias("_h_med"),
-        )
-        .with_columns(
-            pl.when(pl.col("_q_n") >= 4)
-            .then(pl.col("_q_med"))
-            .when(pl.col("_r_n") >= 2)
-            .then(pl.col("_r_med"))
-            .otherwise(pl.col("_h_med"))
-            .alias("expected_kwh")
-        )
-        .with_columns((pl.col("active_kwh") - pl.col("expected_kwh")).abs().alias("_abs_dev"))
-        .with_columns(
-            pl.when(pl.col("_q_n") >= 4)
-            .then(pl.col("_abs_dev").median().over(q_keys))
-            .when(pl.col("_r_n") >= 2)
-            .then(pl.col("_abs_dev").median().over(r_keys))
-            .otherwise(pl.col("_abs_dev").median().over(h_keys))
-            .alias("mad_kwh")
-        )
-        .with_columns(
-            pl.max_horizontal(
-                MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
-                0.05 * pl.max_horizontal(pl.col("expected_kwh"), pl.lit(0.08)),
-            ).alias("_robust_scale")
-        )
-        .with_columns(
-            ((pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_robust_scale")).alias(
-                "z_score"
-            )
-        )
-        .with_columns((pl.col("z_score").abs() > MAD_ANOMALY_THRESHOLD).alias("is_anomaly_reading"))
-        .drop(["_q_n", "_q_med", "_r_n", "_r_med", "_h_med", "_abs_dev", "_robust_scale"])
-        .collect()
-    )
+    # 1. Seasonal quarterly + regime-aware MAD via shared Polars window expressions
+    scored = _apply_mad_anomaly_scoring(
+        enriched,
+        ["household_id"],
+        has_solar_column=True,
+    ).collect()
 
     if scored.is_empty():
         empty_features = pl.DataFrame(
@@ -157,9 +262,10 @@ def extract_ami_features(
 
     temporal_coverage_days = int(scored["date"].n_unique())
 
-    # 2. Extract anomaly events table
+    # 2. Extract anomaly events table ordered by severity (|z_score| desc, timestamp desc)
     anomaly_events = (
         scored.filter(pl.col("is_anomaly_reading"))
+        .with_columns(pl.col("z_score").abs().alias("_abs_z"))
         .select(
             pl.col("household_id"),
             pl.col("timestamp").dt.strftime("%Y-%m-%dT%H:%M:%S").alias("timestamp"),
@@ -171,8 +277,13 @@ def extract_ami_features(
             .then(pl.lit("Pico anómalo de consumo horario por encima de la mediana robusta (MAD)"))
             .otherwise(pl.lit("Caída anómala de consumo horario respecto al patrón habitual (MAD)"))
             .alias("reason"),
+            pl.col("_abs_z"),
         )
-        .sort(["household_id", "timestamp"])
+        .sort(
+            ["household_id", "_abs_z", "timestamp"],
+            descending=[False, True, True],
+        )
+        .drop("_abs_z")
     )
 
     # 3. 24-hour profiles guaranteed across hours 0..23
@@ -455,12 +566,27 @@ def compute_ami_features_until(
     peak_list = list(peak_hours)
     night_list = list(NIGHT_HOURS)
 
+    cols = set(lf.collect_schema().names())
+    extra_export = (
+        pl.col("export_kwh").fill_null(0.0).clip(lower_bound=0.0)
+        if "export_kwh" in cols
+        else pl.lit(0.0)
+    )
+    pre_extracted_export = (
+        pl.col("solar_export_kwh").fill_null(0.0).clip(lower_bound=0.0)
+        if "solar_export_kwh" in cols
+        else pl.lit(0.0)
+    )
+    neg_active_export = (-pl.col("active_kwh").fill_null(0.0)).clip(lower_bound=0.0)
+    export_expr = pl.max_horizontal(pre_extracted_export, neg_active_export + extra_export)
+
     joined = (
         lf.filter(pl.col("active_kwh").is_not_null())
         .select(
             pl.col("household_id").cast(pl.String).str.strip_chars().alias("household_id"),
             pl.col("timestamp").cast(pl.Datetime("us")).alias("timestamp"),
             pl.col("active_kwh").clip(lower_bound=0.0).alias("active_kwh"),
+            export_expr.alias("solar_export_kwh"),
         )
         .join(normalized_cutoffs.lazy(), on="household_id", how="inner")
         .filter(pl.col("timestamp") < pl.col("cycle_date"))
@@ -472,49 +598,11 @@ def compute_ami_features_until(
         )
     )
 
-    q_keys = ["household_id", "cycle_date", "quarter_bucket", "is_weekend", "hour"]
-    r_keys = ["household_id", "cycle_date", "is_weekend", "hour"]
-    h_keys = ["household_id", "cycle_date", "hour"]
-
-    scored = (
-        joined.with_columns(
-            pl.len().over(q_keys).alias("_q_n"),
-            pl.col("active_kwh").median().over(q_keys).alias("_q_med"),
-            pl.len().over(r_keys).alias("_r_n"),
-            pl.col("active_kwh").median().over(r_keys).alias("_r_med"),
-            pl.col("active_kwh").median().over(h_keys).alias("_h_med"),
-        )
-        .with_columns(
-            pl.when(pl.col("_q_n") >= 4)
-            .then(pl.col("_q_med"))
-            .when(pl.col("_r_n") >= 2)
-            .then(pl.col("_r_med"))
-            .otherwise(pl.col("_h_med"))
-            .alias("expected_kwh")
-        )
-        .with_columns((pl.col("active_kwh") - pl.col("expected_kwh")).abs().alias("_abs_dev"))
-        .with_columns(
-            pl.when(pl.col("_q_n") >= 4)
-            .then(pl.col("_abs_dev").median().over(q_keys))
-            .when(pl.col("_r_n") >= 2)
-            .then(pl.col("_abs_dev").median().over(r_keys))
-            .otherwise(pl.col("_abs_dev").median().over(h_keys))
-            .alias("mad_kwh")
-        )
-        .with_columns(
-            pl.max_horizontal(
-                MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
-                0.05 * pl.max_horizontal(pl.col("expected_kwh"), pl.lit(0.08)),
-            ).alias("_robust_scale")
-        )
-        .with_columns(
-            (
-                ((pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_robust_scale")).abs()
-                > MAD_ANOMALY_THRESHOLD
-            ).alias("is_anomaly_reading")
-        )
-        .collect()
-    )
+    scored = _apply_mad_anomaly_scoring(
+        joined,
+        ["household_id", "cycle_date"],
+        has_solar_column=True,
+    ).collect()
 
     if scored.is_empty():
         return normalized_cutoffs.with_columns(
