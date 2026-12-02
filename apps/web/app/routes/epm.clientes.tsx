@@ -378,7 +378,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
               aria-label="Tabla de hogares priorizados"
               className="overflow-x-auto"
             >
-              <table className="epm-table-clean w-full text-start border-collapse">
+              <table className="w-full text-start border-collapse">
                 <caption className="visually-hidden">
                   Listado paginado de hogares con puntaje ICE, riesgo tarifario y potencial de
                   ahorro mensual

@@ -183,7 +183,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.4, delay: 0.05, ease: EASE_EXECUTIVE }}
-                  className="font-editorial text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold text-ink leading-[1.12]"
+                  className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold text-ink leading-[1.12]"
                 >
                   Del medidor horario AMI a decisiones concretas para EPM y cada hogar
                 </m.h1>
@@ -313,19 +313,19 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                         </div>
 
                         <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                          <div className="epm-anchor-card rounded-xl p-3 text-white">
+                          <div className="rounded-lg border border-border-epm bg-canvas p-3">
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-medium text-white/80">
+                              <span className="text-xs font-medium text-ink-muted">
                                 Puntaje ICE (AMI)
                               </span>
-                              <Activity className="size-3.5 text-[#7EE8B0]" aria-hidden="true" />
+                              <Activity className="size-3.5 text-epm-brand" aria-hidden="true" />
                             </div>
                             <div className="mt-1 flex items-baseline gap-2">
-                              <span className="text-xl font-bold text-white tabular-nums">
+                              <span className="text-xl font-bold text-ink tabular-nums">
                                 {formatDec1(showcaseDetail.ice_score)}
-                                <span className="text-xs font-normal text-white/75">/100</span>
+                                <span className="text-xs font-normal text-ink-muted">/100</span>
                               </span>
-                              <span className="text-xs text-[#7EE8B0]">
+                              <span className="text-xs text-ink-muted">
                                 · {showcaseDetail.segment_label}
                               </span>
                             </div>
