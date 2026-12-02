@@ -1,6 +1,6 @@
 """Peer-relative hybrid ICE (0-100) scoring with optional stratum stratification."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -26,6 +26,7 @@ class IceResult:
     has_power_quality: bool
     sensitivity: list[dict[str, Any]]
     peer_stratification_used: bool = False
+    assumptions: list[str] = field(default_factory=list)
 
 
 def _peer_score(values: np.ndarray, *, higher_is_better: bool) -> np.ndarray:
@@ -128,7 +129,7 @@ def evaluate_weight_scheme(
     ranks_alt = rankdata(-alt_scores, method="average")
     mean_shift = float(np.mean(np.abs(ranks_base - ranks_alt)))
 
-    top_k = min(20, n) if n >= 40 else min(n, max(5, round(n * 0.30)))
+    top_k = min(n, min(20, max(3, round(n * 0.20))))
     top_base = set(np.argsort(-base_scores)[:top_k].tolist())
     top_alt = set(np.argsort(-alt_scores)[:top_k].tolist())
     top_agreement = len(top_base.intersection(top_alt)) / float(top_k)
@@ -324,6 +325,24 @@ def compute_ice_scores(
 
     combined = pl.concat([scored_suff, scored_insuff], how="vertical").sort("household_id")
 
+    assumptions: list[str] = []
+    if not suff_df.is_empty():
+        if not peer_stratification_used:
+            assumptions.append(
+                f"Estratificación por estrato desactivada (cohorte global N={suff_df.height} "
+                f"< min_peer_group_size={min_peer_group_size})."
+            )
+        if "monthly_kwh" in suff_df.columns and suff_df.height >= 3:
+            kwh_arr = suff_df["monthly_kwh"].fill_null(0.0).to_numpy()
+            if np.std(kwh_arr) > 1e-12 and np.std(base_ice) > 1e-12:
+                kwh_stat = spearmanr(kwh_arr, base_ice)
+                kwh_rho = float(kwh_stat.statistic) if not np.isnan(kwh_stat.statistic) else 0.0
+                kwh_p = float(kwh_stat.pvalue) if not np.isnan(kwh_stat.pvalue) else 1.0
+                assumptions.append(
+                    f"Correlación observada ICE vs monthly_kwh en cohorte suficiente: "
+                    f"rho={kwh_rho:.3f} (p={kwh_p:.3f})."
+                )
+
     return IceResult(
         scores=combined,
         active_subindices=active_subindices,
@@ -331,4 +350,5 @@ def compute_ice_scores(
         has_power_quality=has_power_quality,
         sensitivity=sensitivity,
         peer_stratification_used=peer_stratification_used,
+        assumptions=assumptions,
     )

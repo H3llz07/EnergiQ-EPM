@@ -122,3 +122,21 @@ def test_segmentation_reproducible_silhouette_and_canonical_labels() -> None:
     assert "segment_avg_kwh" in seg_1.hourly_profiles.columns
     assert seg_1.hourly_profiles["segment_avg_kwh"].is_null().sum() == 0
     assert seg_1.global_silhouette == pytest.approx(seg_2.global_silhouette, abs=1e-6)
+
+
+def test_segmentation_avoids_singletons_on_small_cohort_n22() -> None:
+    feats_full, hourly_full = _build_archetype_cohort()
+    # Take 22 sufficient households across archetypes (6+6+6+4) to mirror EPM cohort size
+    keep_ids = (
+        [f"HH_EF_{i:02d}" for i in range(6)]
+        + [f"HH_PK_{i:02d}" for i in range(6)]
+        + [f"HH_NB_{i:02d}" for i in range(6)]
+        + [f"HH_IR_{i:02d}" for i in range(4)]
+    )
+    feats = feats_full.filter(pl.col("household_id").is_in(keep_ids))
+    hourly = hourly_full.filter(pl.col("household_id").is_in(keep_ids))
+    ice_res = compute_ice_scores(feats)
+
+    seg = segment_households(ice_res.scores, hourly, n_clusters=4)
+    assert len(seg.silhouette_rows) in (3, 4)
+    assert all(row["count"] >= 3 for row in seg.silhouette_rows)

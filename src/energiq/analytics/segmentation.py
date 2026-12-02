@@ -6,9 +6,8 @@ from typing import Any
 import numpy as np
 import polars as pl
 from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
 from sklearn.metrics import adjusted_rand_score, silhouette_samples, silhouette_score
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import RobustScaler
 
 CANONICAL_SEGMENT_LABELS: dict[str, str] = {
     "eficiente_estable": "Eficiente estable",
@@ -87,10 +86,16 @@ def _map_clusters_to_segments(
 
     for cluster_id in sorted(remaining):
         row = stats[cluster_id]
-        # Guardrail: only label as consumo_irregular if volatility or anomalies are truly elevated
-        if float(row["mean_vol"]) >= 0.45 or float(row["mean_anom"]) >= 0.01:
+        # Relative centroid labeling across orthogonal behavioral dimensions
+        vol_vals = [float(stats[c]["mean_vol"]) for c in stats]
+        peak_vals = [float(stats[c]["mean_peak"]) for c in stats]
+        night_vals = [float(stats[c]["mean_night"]) for c in stats]
+        vol_rank = float(row["mean_vol"]) / max(float(np.mean(vol_vals)), 1e-6)
+        peak_rank = float(row["mean_peak"]) / max(float(np.mean(peak_vals)), 1e-6)
+        night_rank = float(row["mean_night"]) / max(float(np.mean(night_vals)), 1e-6)
+        if vol_rank >= max(peak_rank, night_rank):
             mapping[cluster_id] = "consumo_irregular"
-        elif float(row["mean_peak"]) >= float(row["mean_night"]):
+        elif peak_rank >= night_rank:
             mapping[cluster_id] = "pico_nocturno"
         else:
             mapping[cluster_id] = "carga_base_elevada"
@@ -99,47 +104,18 @@ def _map_clusters_to_segments(
 
 
 def _build_feature_matrix(suff_df: pl.DataFrame, hourly_profiles: pl.DataFrame) -> np.ndarray:
-    """Build 50/50 balanced clustering matrix from curve blocks/PCA and behavioral ratios."""
-    ids = suff_df.select("household_id")
-    pivoted = hourly_profiles.join(ids, on="household_id", how="inner").pivot(
-        values="normalized_share", index="household_id", on="hour"
-    )
-    hour_cols = [str(h) for h in range(24)]
-    for col in hour_cols:
-        if col not in pivoted.columns:
-            pivoted = pivoted.with_columns(pl.lit(0.0).alias(col))
-
-    merged = ids.join(pivoted.select(["household_id", *hour_cols]), on="household_id", how="left")
-    curve_24 = np.nan_to_num(
-        merged.select(hour_cols).fill_null(0.0).to_numpy().astype(np.float64),
-        nan=0.0,
-    )
-
-    # Compress 24 hourly shares into 4 interpretable diurnal blocks + up to 2 PCA shape axes
-    blocks = np.column_stack(
-        [
-            curve_24[:, 0:6].sum(axis=1),
-            curve_24[:, 6:18].sum(axis=1),
-            curve_24[:, 18:21].sum(axis=1),
-            curve_24[:, 21:24].sum(axis=1),
-        ]
-    )
-    n_pca = min(2, suff_df.height, curve_24.shape[1])
-    if n_pca >= 1 and suff_df.height >= 3:
-        pca_feats = PCA(n_components=n_pca, random_state=42).fit_transform(curve_24)
-        curve_summary = np.hstack([blocks, pca_feats])
-    else:
-        curve_summary = blocks
-
-    shape_cols = ["peak_share", "load_factor", "night_base_ratio", "volatility_cv", "anomaly_rate"]
+    """Build winsorized orthogonal 4-feature matrix scaled with RobustScaler."""
+    del hourly_profiles  # kept in signature for caller compatibility
+    shape_cols = ["peak_share", "night_base_ratio", "volatility_cv", "load_factor"]
     shape_mat = np.nan_to_num(
         suff_df.select(shape_cols).fill_null(0.0).to_numpy().astype(np.float64),
         nan=0.0,
     )
-
-    curve_scaled = StandardScaler().fit_transform(curve_summary) / np.sqrt(curve_summary.shape[1])
-    shape_scaled = StandardScaler().fit_transform(shape_mat) / np.sqrt(shape_mat.shape[1])
-    return np.hstack([curve_scaled, shape_scaled])
+    if shape_mat.shape[0] >= 6:
+        lo = np.percentile(shape_mat, 5, axis=0)
+        hi = np.percentile(shape_mat, 95, axis=0)
+        shape_mat = np.clip(shape_mat, lo, hi)
+    return RobustScaler().fit_transform(shape_mat)
 
 
 def _compute_silhouette_sweep(matrix: np.ndarray, random_state: int) -> dict[str, float]:
@@ -205,12 +181,38 @@ def segment_households(
                 }
             )
     else:
-        effective_k = min(n_clusters, n_suff)
         matrix = _build_feature_matrix(suff_df, hourly_profiles)
-        model = KMeans(n_clusters=effective_k, random_state=random_state, n_init=10)
-        raw_labels = model.fit_predict(matrix)
-
         silhouette_sweep = _compute_silhouette_sweep(matrix, random_state)
+
+        # Evaluate k in {3, 4} enforcing min_cluster_size >= 3 to prevent singletons
+        candidates: list[tuple[int, float, np.ndarray]] = []
+        for k_cand in (4, 3):
+            if k_cand > min(n_clusters, n_suff) and k_cand != 3:
+                continue
+            if n_suff <= k_cand:
+                continue
+            cand_labels = KMeans(
+                n_clusters=k_cand, random_state=random_state, n_init=10
+            ).fit_predict(matrix)
+            _, counts = np.unique(cand_labels, return_counts=True)
+            if counts.size >= 2 and int(counts.min()) >= 3:
+                sil = float(silhouette_score(matrix, cand_labels))
+                candidates.append((k_cand, sil, cand_labels))
+
+        if candidates:
+            # Prefer highest silhouette; tie-break within 0.02 in favor of requested n_clusters
+            best_sil = max(c[1] for c in candidates)
+            near_best = [c for c in candidates if best_sil - c[1] <= 0.02]
+            chosen = next(
+                (c for c in near_best if c[0] == min(n_clusters, 4)),
+                max(candidates, key=lambda c: c[1]),
+            )
+            effective_k, _, raw_labels = chosen
+        else:
+            effective_k = min(2, n_suff) if n_suff >= 6 else min(n_clusters, n_suff)
+            raw_labels = KMeans(
+                n_clusters=effective_k, random_state=random_state, n_init=10
+            ).fit_predict(matrix)
 
         ari_scores: list[float] = []
         for seed in STABILITY_SEEDS:

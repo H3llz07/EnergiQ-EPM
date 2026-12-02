@@ -170,6 +170,7 @@ def run_full_pipeline(
             "Columnas opcionales de reactiva/voltaje ausentes: "
             "calidad_electrica desactivada y pesos renormalizados."
         )
+    assumptions.extend(ice_res.assumptions)
 
     suff_coherence = end_uses_df.join(
         households_ice.filter(pl.col("coverage_status") == "sufficient").select("household_id"),

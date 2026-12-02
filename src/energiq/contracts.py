@@ -21,6 +21,7 @@ CANONICAL_AMI_OPTIONAL_COLS = (
     "export_kwh",
     "reactive_kwh",
     "reactive_ex_kwh",
+    "reactive_in_ex_kwh",
     "voltage_v",
     "current_a",
 )

@@ -251,3 +251,33 @@ def test_compute_portfolio_correlations_handles_small_sample_gracefully() -> Non
     )
     assert res.correlations == []
     assert res.key_findings == []
+
+
+def test_compute_portfolio_correlations_bh_fdr_and_structural_note() -> None:
+    households, profiles, notifications = _sample_households_and_profiles()
+    res = compute_portfolio_correlations(
+        households_df=households,
+        hourly_profiles_df=profiles,
+        notifications_df=notifications,
+        peak_hours=(18, 19, 20),
+    )
+
+    with_p = [c for c in res.correlations if c["p_value"] is not None]
+    assert len(with_p) >= 6
+    for item in with_p:
+        assert item["q_value"] is not None
+        assert item["p_value"] <= item["q_value"] <= 1.0
+
+    peak_corr = next(c for c in res.correlations if c["key"] == "peak_vs_ice")
+    assert (
+        "estructural" in peak_corr["interpretation"].lower() or "35%" in peak_corr["interpretation"]
+    )
+
+    # Non-significant axis must not overclaim association in headline
+    size_corr = next(c for c in res.correlations if c["key"] == "size_invariance_kwh_vs_ice")
+    if size_corr["p_value"] is not None and size_corr["p_value"] >= 0.05:
+        assert (
+            "no significativa" in size_corr["headline"].lower()
+            or "sin asociación significativa" in size_corr["headline"].lower()
+            or "independiente" in size_corr["headline"].lower()
+        )

@@ -12,14 +12,17 @@ ami:
     export_kwh: ["injec", "export_kwh", "energia_exportada", "kwh_exportado", "inyeccion_kwh"]
     reactive_kwh: "reactive_kwh"
     reactive_in: "reactive_in"
+    reactive_in_ex_kwh: ["reactive_in_ex", "reactive_in_ex_kwh"]
     reactive_cap: "reactive_cap"
     reactive_ex_kwh: ["reactive_ex", "reactive_ex_kwh"]
     voltage_v: "voltage_v"
     va: "va"
     vb: "vb"
+    vc: ["vc", "v_c", "voltage_c"]
     current_a: "current_a"
     ia: "ia"
     ib: "ib"
+    ic: ["ic", "i_c", "current_c"]
 
 billing:
   file_glob: "*factur*.csv"

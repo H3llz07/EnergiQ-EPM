@@ -136,3 +136,91 @@ def test_load_raw_tables_handles_optional_missing(tmp_path: Path) -> None:
     assert bundle.billing.collect().height == 1
     assert bundle.customers is None
     assert bundle.notifications is None
+
+
+def test_load_ami_preserves_nulls_normalizes_tz_handles_thousands_and_3phase(
+    tmp_path: Path,
+) -> None:
+    csv_path = tmp_path / "consumos_epm.csv"
+    # UTC timestamps (18:00 Bogota = 23:00Z), multi-thousands, null active_kwh, vc=0 bifasic
+    csv_path.write_text(
+        "id_service,date,cons,reactive_in,reactive_in_ex,reactive_cap,reactive_ex,va,vb,vc,ia,ib,ic\n"
+        'H15,2026-10-01T23:00:00Z,"1,234.50",0.10,0.05,0.02,0.07,120.0,122.0,0,1.5,1.5,0\n'
+        "H15,2026-10-02T00:00:00-05:00,,0.10,0.00,0.02,0.02,120.0,122.0,0,1.0,1.0,0\n"
+        'H15,2026-10-02 01:00:00,"1,234,567",0.10,0.00,0.02,0.02,120.0,122.0,121.0,1.0,1.0,1.0\n',
+        encoding="utf-8",
+    )
+    mapping = TableMapping(
+        file_glob="*consum*.csv",
+        fallback_glob="*ami*.parquet",
+        columns={
+            "household_id": "id_service",
+            "timestamp": "date",
+            "active_kwh": "cons",
+            "reactive_in": "reactive_in",
+            "reactive_in_ex_kwh": "reactive_in_ex",
+            "reactive_cap": "reactive_cap",
+            "reactive_ex_kwh": "reactive_ex",
+            "va": "va",
+            "vb": "vb",
+            "vc": "vc",
+            "ia": "ia",
+            "ib": "ib",
+            "ic": "ic",
+        },
+    )
+
+    loaded = load_ami_table(tmp_path, mapping)
+    assert isinstance(loaded.frame, pl.LazyFrame)
+    df = loaded.frame.sort("timestamp").collect()
+
+    assert df.height == 3
+    assert df["timestamp"].dtype == pl.Datetime("us")
+    # 2026-10-01T23:00:00Z -> 2026-10-01 18:00:00 America/Bogota naive
+    assert df["timestamp"][0].hour == 18
+    assert df["active_kwh"][0] == pytest.approx(1234.50)
+    assert df["active_kwh"][1] is None  # null must NOT be coerced to 0.0
+    assert df["active_kwh"][2] == pytest.approx(1234567.0)
+    assert loaded.audit.null_active_kwh_rows == 1
+    assert "reactive_in_ex_kwh" in df.columns
+    assert df["reactive_in_ex_kwh"][0] == pytest.approx(0.05)
+    # vc == 0 in bifasic row must not dilute (120 + 122) / 2 = 121.0
+    assert df["voltage_v"][0] == pytest.approx(121.0)
+    assert df["current_a"][0] == pytest.approx(3.0)
+    assert df["current_a"][2] == pytest.approx(3.0)
+
+
+def test_load_epm_billing_reconstructs_pending_zero_bill_and_subsidy(tmp_path: Path) -> None:
+    import json
+
+    (tmp_path / "consumos.csv").write_text(
+        "id_service,date,cons\nH15,2026-06-01 00:00:00,1.0\n", encoding="utf-8"
+    )
+    concepts = json.dumps(
+        [
+            {"concept": "Energía activa", "total": 100000.0},
+            {"concept": "Energía reactiva en exceso", "total": 14278.0},
+            {"concept": "Subsidios", "total": -20000.0},
+            {"concept": "Ajuste subsidios", "total": 5000.0},
+            {"concept": "Excedentes autogeneración Exc1", "total": -101321.0},
+        ]
+    )
+    concepts_escaped = concepts.replace('"', '""')
+    (tmp_path / "facturas.csv").write_text(
+        "id_service,date,payment_value,state,concepts\n"
+        f'H15,2026-06-24,0.0,Pendiente,"{concepts_escaped}"\n',
+        encoding="utf-8",
+    )
+
+    from energiq.config import EnergiQConfig
+
+    mapping = EnergiQConfig.load(Path("configs")).schema_mapping
+    bundle = load_raw_tables(tmp_path, mapping)
+    assert bundle.billing is not None
+    billing = bundle.billing.collect()
+
+    assert billing.height == 1
+    row = billing.row(0, named=True)
+    # 100000 + 14278 - 20000 = 94278 (excluding Ajuste subsidios and solar carry-forward)
+    assert row["bill_amount_cop"] == pytest.approx(94278.0)
+    assert row["subsidy_cop"] == pytest.approx(20000.0)
