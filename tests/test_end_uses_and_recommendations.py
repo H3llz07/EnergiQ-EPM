@@ -364,3 +364,83 @@ def test_generate_recommendations_quantifies_kwh_and_cop():
     assert (hh1_offers["saving_kwh_month"] > 0).all()
     assert (hh1_offers["saving_cop_month"] > 0).all()
     assert recs_df.filter(pl.col("household_id") == "HH_0003").height == 0
+
+
+def test_tariff_risk_metadata_active_unit_cop_and_mora_cop_at_risk() -> None:
+    from energiq.analytics.tariff_risk import evaluate_supervised_tariff_risk
+
+    hh = _sample_households().filter(pl.col("coverage_status") == "sufficient")
+    billing = _sample_billing().with_columns(
+        pl.Series("active_unit_cop", [812.5, 815.0, 790.0, 770.0]),
+        pl.Series("billed_kwh", [210.0, 225.0, 370.0, 0.0]),
+        pl.Series("is_matured", [True, True, True, True]),
+    )
+    res = evaluate_supervised_tariff_risk(billing, hh, tariff_shock_pct=0.15)
+    assert "days_overdue > 5" in res.model_metrics["target_definition"]
+    assert "híbrida" in res.model_metrics["cancelada_policy"].lower()
+    assert res.model_metrics["mora_cop_at_risk"] >= 0.0
+    rows = {r["household_id"]: r for r in res.scores.iter_rows(named=True)}
+    assert rows["HH_0001"]["active_unit_cop"] == pytest.approx(813.75, abs=0.1)
+    assert rows["HH_0001"]["effective_tariff_cop_per_kwh"] == pytest.approx(813.75, abs=0.1)
+    assert rows["HH_0001"]["billed_kwh"] == pytest.approx(225.0, abs=0.1)
+
+
+def test_end_uses_kwh_cop_and_nilm_portfolio_bridge_caveats() -> None:
+    cfg = EnergiQConfig.load(Path("configs"))
+    valid_nilm_keys = {c.key for c in cfg.end_use_proxies.categories}
+    hh = pl.DataFrame(
+        {
+            "household_id": ["H_SOLAR", "H_PREPAGO", "H_DUCHA"],
+            "coverage_status": ["sufficient", "sufficient", "sufficient"],
+            "monthly_kwh": [260.0, 210.0, 195.0],
+            "bloque_diurno_pct": [42.0, 22.0, 24.0],
+            "pico_nocturno_pct": [18.0, 28.0, 26.0],
+            "ice_score": [72.0, 48.0, 52.0],
+            "curva_punta": [70.0, 45.0, 58.0],
+            "carga_base": [70.0, 60.0, 55.0],
+            "calidad_electrica": [85.0, 75.0, 72.0],
+            "segment": ["eficiente_estable", "pico_nocturno", "consumo_irregular"],
+            "tariff_risk_level": ["bajo", "alto", "bajo"],
+            "delinquency_probability": [0.10, 0.72, 0.18],
+            "days_overdue": [0, 25, 0],
+            "short_spike_intensity": [0.10, 0.20, 0.78],
+            "reactive_intensity": [0.12, 0.15, 0.22],
+            "anomaly_rate": [0.005, 0.015, 0.04],
+            "volatility_cv": [0.22, 0.35, 0.55],
+            "solar_export_share": [0.0, 0.0, 0.0],
+            "creg_band": ["neutral_90_110", "recargo_gt_110", "neutral_90_110"],
+            "active_unit_cop": [910.0, 780.0, 820.0],
+        }
+    )
+    hourly = pl.DataFrame(
+        {
+            "household_id": ["H_SOLAR"] * 24 + ["H_PREPAGO"] * 24 + ["H_DUCHA"] * 24,
+            "hour": list(range(24)) * 3,
+            "household_kwh": ([0.35] * 24) * 3,
+            "is_anomaly": [False] * 72,
+        }
+    )
+    eu_df = estimate_end_uses_two_layers(hh, hourly, cfg.end_use_proxies)
+    eu_rows = {r["household_id"]: r for r in eu_df.iter_rows(named=True)}
+    assert eu_rows["H_SOLAR"]["carga_base_kwh_month"] > 0.0
+    assert eu_rows["H_SOLAR"]["carga_base_cop_month"] > 0.0
+    l2_solar = json.loads(eu_rows["H_SOLAR"]["end_use_layer2_json"])
+    assert all("estimated_kwh_min" in item and "estimated_kwh_max" in item for item in l2_solar)
+
+    recs_df = generate_recommendations(hh, cfg.offers)
+    assert set(recs_df["linked_nilm_signal_key"].to_list()).issubset(valid_nilm_keys)
+
+    solar_rec = recs_df.filter(
+        (pl.col("household_id") == "H_SOLAR") & (pl.col("offer_id") == "SOLAR")
+    )
+    assert solar_rec.height == 1
+    assert "vivienda" in solar_rec["rule_reason"][0].lower()
+
+    prepago_rec = recs_df.filter(
+        (pl.col("household_id") == "H_PREPAGO") & (pl.col("offer_id") == "PREPAGO")
+    )
+    assert prepago_rec.height == 1
+    assert "creg 101 120" in prepago_rec["rule_reason"][0].lower()
+
+    ducha_recs = recs_df.filter(pl.col("household_id") == "H_DUCHA")
+    assert "ducha_picos_cortos" in ducha_recs["linked_nilm_signal_key"].to_list()

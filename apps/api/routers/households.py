@@ -9,6 +9,7 @@ from apps.api.config import settings
 from apps.api.deps import get_config, get_store
 from apps.api.schemas import (
     AnomalyEvent,
+    CregGoalSummary,
     DatasetMode,
     EndUseLayer1,
     EndUseLayer2Range,
@@ -153,6 +154,21 @@ def get_household_detail(
 
     days_observed_raw = hh_row.get("days_observed")
     days_observed = int(days_observed_raw) if days_observed_raw is not None else None
+    personal_peak_hour_raw = hh_row.get("personal_peak_hour")
+    personal_peak_kw_raw = hh_row.get("personal_peak_kw")
+    creg_meta_raw = hh_row.get("creg_meta_daily_kwh")
+    creg_summary = (
+        CregGoalSummary(
+            meta_daily_kwh=round(float(creg_meta_raw), 2),
+            recent_daily_kwh=round(float(hh_row.get("creg_recent_daily_kwh") or 0.0), 2),
+            ratio_pct=round(float(hh_row.get("creg_ratio_pct") or 0.0), 1),
+            band=str(hh_row.get("creg_band") or "neutral_90_110"),
+            excess_kwh_month=round(float(hh_row.get("creg_excess_kwh_month") or 0.0), 2),
+            surcharge_factor=round(float(hh_row.get("creg_surcharge_factor") or 1.30), 2),
+        )
+        if creg_meta_raw is not None
+        else None
+    )
 
     return HouseholdDetailResponse(
         dataset_mode=dataset_mode,
@@ -183,6 +199,14 @@ def get_household_detail(
         monthly_kwh=round(float(hh_row.get("monthly_kwh") or 0.0), 2),
         days_observed=days_observed,
         anomaly_total_count=anomaly_total_count,
+        personal_peak_hour=int(personal_peak_hour_raw)
+        if personal_peak_hour_raw is not None
+        else None,
+        personal_peak_kw=round(float(personal_peak_kw_raw), 3)
+        if personal_peak_kw_raw is not None
+        else None,
+        peak_regime=str(hh_row["peak_regime"]) if hh_row.get("peak_regime") else None,
+        creg_101_120=creg_summary,
         peak_hours=list(cfg.el_nino.peak_hours),
         hourly_curve=hourly_curve,
         anomalies=anomalies,
@@ -193,6 +217,26 @@ def get_household_detail(
                 pico_nocturno_pct=round(float(hh_row.get("pico_nocturno_pct") or 0.0), 2),
                 componente_reactiva_o_picos_pct=round(
                     float(hh_row.get("componente_reactiva_o_picos_pct") or 0.0), 2
+                ),
+                carga_base_kwh_month=round(float(hh_row.get("carga_base_kwh_month") or 0.0), 2),
+                bloque_diurno_kwh_month=round(
+                    float(hh_row.get("bloque_diurno_kwh_month") or 0.0), 2
+                ),
+                pico_nocturno_kwh_month=round(
+                    float(hh_row.get("pico_nocturno_kwh_month") or 0.0), 2
+                ),
+                componente_reactiva_o_picos_kwh_month=round(
+                    float(hh_row.get("componente_reactiva_o_picos_kwh_month") or 0.0), 2
+                ),
+                carga_base_cop_month=round(float(hh_row.get("carga_base_cop_month") or 0.0), 0),
+                bloque_diurno_cop_month=round(
+                    float(hh_row.get("bloque_diurno_cop_month") or 0.0), 0
+                ),
+                pico_nocturno_cop_month=round(
+                    float(hh_row.get("pico_nocturno_cop_month") or 0.0), 0
+                ),
+                componente_reactiva_o_picos_cop_month=round(
+                    float(hh_row.get("componente_reactiva_o_picos_cop_month") or 0.0), 0
                 ),
             ),
             layer_2_orientative=[EndUseLayer2Range(**item) for item in layer2_raw_items],
@@ -212,6 +256,7 @@ def get_household_detail(
                 rule_reason=str(r["rule_reason"]),
                 trigger_signal=str(r.get("trigger_signal") or ""),
                 trigger_signal_label=str(r.get("trigger_signal_label") or ""),
+                linked_nilm_signal_key=str(r.get("linked_nilm_signal_key") or ""),
                 projected_ice_delta=round(float(r.get("projected_ice_delta") or 0.0), 1),
             )
             for r in hh_recs

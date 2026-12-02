@@ -314,3 +314,98 @@ def test_tariff_risk_monotonic_anomaly_and_hgb_oof_platt() -> None:
     _, hgb_fold = _fit_monotonic_hgb(X, y, [1, 1, 0, 0], groups=groups)
     assert hgb_fold["calibrator_a"] < 0.0
     assert len(hgb_fold["trees"]) > 0
+
+
+def test_el_nino_creg_101_120_cop_and_no_double_counting() -> None:
+    from energiq.analytics.simulation import build_el_nino_scenarios_rows
+    from energiq.analytics.tariff_risk import evaluate_supervised_tariff_risk
+
+    cfg = EnergiQConfig.load(Path("configs"))
+    df, hourly = _mock_portfolio_for_el_nino()
+    df = df.with_columns(
+        pl.Series("peak_share", [0.35 if i <= 25 else 0.18 for i in range(1, 101)]),
+        pl.Series("load_factor", [0.40 if i <= 25 else 0.55 for i in range(1, 101)]),
+        pl.Series("night_base_ratio", [0.35] * 100),
+        pl.Series("volatility_cv", [0.45 if i <= 25 else 0.22 for i in range(1, 101)]),
+        pl.Series("anomaly_rate", [0.02 if i <= 25 else 0.005 for i in range(1, 101)]),
+        pl.Series("creg_meta_daily_kwh", [9.0] * 100),
+        pl.Series("creg_recent_daily_kwh", [11.5 if i <= 20 else 8.5 for i in range(1, 101)]),
+        pl.Series(
+            "creg_band", ["recargo_gt_110" if i <= 20 else "neutral_90_110" for i in range(1, 101)]
+        ),
+        pl.Series("creg_excess_kwh_month", [48.0 if i <= 20 else 0.0 for i in range(1, 101)]),
+        pl.Series("creg_surcharge_factor", [1.30] * 100),
+        pl.Series("active_unit_cop", [850.0] * 100),
+    )
+    billing_rows = []
+    for i in range(1, 101):
+        hid = f"HH_{i:04d}"
+        is_mora = i <= 25
+        for p in ("2026-08", "2026-09"):
+            billing_rows.append(
+                {
+                    "household_id": hid,
+                    "billing_period": p,
+                    "bill_amount_cop": 267_000.0,
+                    "subsidy_cop": 35_000.0,
+                    "payment_status": "en_mora" if is_mora else "al_dia",
+                    "days_overdue": 15 if is_mora else 0,
+                    "is_matured": True,
+                }
+            )
+    tr_res = evaluate_supervised_tariff_risk(pl.DataFrame(billing_rows), df, tariff_shock_pct=0.0)
+    merged = df.drop(
+        ["tariff_risk_score", "tariff_risk_level", "current_bill_cop", "days_overdue"]
+    ).join(tr_res.scores, on="household_id", how="left")
+    base_high_count = int(merged.filter(pl.col("tariff_risk_level") == "alto").height)
+
+    sim_zero_shock = simulate_el_nino(
+        merged,
+        hourly,
+        {
+            "preset": "personalizado",
+            "adoption_rate": 0.30,
+            "peak_shift_pct": 0.20,
+            "tariff_increase_pct": 0.0,
+        },
+        cfg.el_nino,
+        payment_model=tr_res.model_artifact,
+    )
+    assert sim_zero_shock["sample_high_risk_households"] == base_high_count
+    assert sim_zero_shock["sample_saved_cop"] > 0.0
+    assert sim_zero_shock["cohort_saved_cop"] > sim_zero_shock["sample_saved_cop"]
+    assert sim_zero_shock["sample_creg_surcharge_households"] == 20
+    assert sim_zero_shock["cohort_creg_surcharge_households"] == 50_000
+    assert sim_zero_shock["creg_surcharge_cop_avoided"] > 0.0
+
+    csv_rows = build_el_nino_scenarios_rows(merged, hourly, cfg.el_nino, tr_res.model_artifact)
+    header = csv_rows[0]
+    assert "cohorte_mw_ci90_inf" in header
+    assert "cohorte_cop_ahorrados" in header
+    assert "cohorte_recargo_creg_evitado_cop" in header
+
+    exp_ice = build_household_explanation(
+        {
+            "household_id": "H01",
+            "ice_score": 55.0,
+            "personal_peak_hour": 8,
+            "personal_peak_kw": 1.15,
+            "creg_meta_daily_kwh": 9.2,
+            "creg_band": "recargo_gt_110",
+            "monthly_kwh": 260.0,
+        },
+        [
+            {
+                "offer_id": "PREPAGO",
+                "title": "Energía prepago",
+                "saving_kwh_month": 15.0,
+                "saving_cop_month": 12000.0,
+                "peak_reduction_kw": 0.1,
+                "trigger_signal_label": "Señal: Salud de pago y mora",
+                "rule_reason": "Exento de recargo CREG 101 120.",
+            }
+        ],
+        question_key="why_ice",
+    )
+    assert exp_ice["key_numbers"]["personal_peak_hour"] == 8
+    assert "08:00" in exp_ice["explanation"]

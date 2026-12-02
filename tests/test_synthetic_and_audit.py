@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from energiq.audit.profiler import DataAuditReport, audit_raw_dataset
 from energiq.config import EnergiQConfig
 from energiq.ingestion.loader import load_raw_tables
@@ -50,3 +52,36 @@ def test_audit_raw_dataset_and_loader_compatibility(tmp_path: Path):
     assert bundle.billing is not None
     assert bundle.customers is not None
     assert bundle.notifications is not None
+    assert report.temporal_alignment["ami_start"] is not None
+    assert report.temporal_alignment["billing_start"] is not None
+    assert report.billing_status_audit["retained_rows"] > 0
+
+
+def test_compute_billing_ami_reconciliation_measures_monthly_overlap() -> None:
+    from datetime import datetime, timedelta
+
+    import polars as pl
+
+    from energiq.audit.profiler import compute_billing_ami_reconciliation
+
+    base = datetime(2026, 5, 1, 0, 0, 0)
+    ami_rows = [
+        {
+            "household_id": "H01",
+            "timestamp": base + timedelta(hours=h),
+            "active_kwh": 0.5,
+        }
+        for h in range(30 * 24)
+    ]
+    ami_lf = pl.DataFrame(ami_rows).lazy()
+    billing_df = pl.DataFrame(
+        {
+            "household_id": ["H01"],
+            "billing_period": ["2026-05-28"],
+            "billed_kwh": [360.0],
+        }
+    )
+    rec = compute_billing_ami_reconciliation(ami_lf, billing_df)
+    assert rec["cycles_compared"] == 1
+    assert rec["median_ratio"] == pytest.approx(1.0, abs=1e-3)
+    assert rec["mean_abs_diff_pct"] == pytest.approx(0.0, abs=1e-2)

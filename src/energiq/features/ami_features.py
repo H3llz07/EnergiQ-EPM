@@ -331,10 +331,13 @@ def extract_ami_features(
     )
 
     # 4. Daily totals for true day-to-day volatility (not raw hourly CV) and CREG 101 120
-    daily_totals = scored.group_by(["household_id", "date"]).agg(
-        pl.col("active_kwh").sum().alias("_daily_kwh")
+    daily_totals = (
+        scored.sort(["household_id", "timestamp"])
+        .group_by(["household_id", "date"], maintain_order=True)
+        .agg(pl.col("active_kwh").sum().alias("_daily_kwh"))
+        .sort(["household_id", "date"])
     )
-    daily_stats = daily_totals.group_by("household_id").agg(
+    daily_stats = daily_totals.group_by("household_id", maintain_order=True).agg(
         pl.col("_daily_kwh").mean().fill_null(0.0).alias("_daily_mean"),
         pl.col("_daily_kwh").std().fill_null(0.0).alias("_daily_std"),
     )
@@ -399,18 +402,18 @@ def extract_ami_features(
     # 4b. CREG 101 120 de 2026 individual baseline (median of last 12 months) vs last 30 days
     monthly_daily = (
         daily_totals.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("_ym"))
-        .group_by(["household_id", "_ym"])
+        .group_by(["household_id", "_ym"], maintain_order=True)
         .agg(pl.col("_daily_kwh").mean().alias("_ym_daily_kwh"))
         .sort(["household_id", "_ym"], descending=[False, True])
         .with_columns(pl.int_range(pl.len()).over("household_id").alias("_ym_rank"))
         .filter(pl.col("_ym_rank") < 12)
-        .group_by("household_id")
+        .group_by("household_id", maintain_order=True)
         .agg(pl.col("_ym_daily_kwh").median().fill_null(0.0).alias("creg_meta_daily_kwh"))
     )
     recent_30d = (
         daily_totals.with_columns(pl.col("date").max().over("household_id").alias("_max_date"))
         .filter(pl.col("date") >= (pl.col("_max_date") - pl.duration(days=29)))
-        .group_by("household_id")
+        .group_by("household_id", maintain_order=True)
         .agg(pl.col("_daily_kwh").mean().fill_null(0.0).alias("creg_recent_daily_kwh"))
     )
     creg_stats = (

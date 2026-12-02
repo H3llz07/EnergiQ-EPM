@@ -1,6 +1,6 @@
 """Pydantic v2 API contracts for FastAPI OpenAPI and TypeScript schema.d.ts."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -54,6 +54,36 @@ class PaymentModelSummary(BaseModel):
     brier_score: float | None = None
     top_features: list[PaymentModelFeature] = Field(default_factory=list)
     model_benchmark: list[ModelBenchmarkEntry] | None = None
+    target_definition: str | None = None
+    cancelada_policy: str | None = None
+    mora_cop_at_risk: float = 0.0
+
+
+class BillingAmiReconciliation(BaseModel):
+    cycles_compared: int = 0
+    median_ratio: float | None = None
+    p25_ratio: float | None = None
+    p75_ratio: float | None = None
+    mean_abs_diff_pct: float | None = None
+    note: str = ""
+
+
+class PillarImpactRow(BaseModel):
+    pillar: str
+    finding: str
+    decision: str
+    energy_impact: str
+    money_impact_cop: str
+
+
+class ExternalReferenceItem(BaseModel):
+    decision_area: str
+    entity: str
+    document: str
+    source_domain: str
+    year: str
+    consulted_at: str
+    justification: str
 
 
 class CorrelationFinding(BaseModel):
@@ -92,6 +122,8 @@ class DataStatusResponse(BaseModel):
     temporal_coverage_days: int
     active_subindices: list[str]
     has_power_quality: bool
+    has_notifications: bool = False
+    active_k: int = 0
     peer_stratification_used: bool = False
     sensitivity: list[WeightSensitivityRow]
     silhouette_rows: list[SegmentSilhouetteRow]
@@ -100,6 +132,10 @@ class DataStatusResponse(BaseModel):
     avg_nilm_coherence: float | None = None
     correlations: list[CorrelationFinding] = Field(default_factory=list)
     key_findings: list[AuditKeyFinding] = Field(default_factory=list)
+    billing_status_audit: dict[str, Any] = Field(default_factory=dict)
+    billing_ami_reconciliation: BillingAmiReconciliation | None = None
+    pillar_impact_matrix: list[PillarImpactRow] = Field(default_factory=list)
+    external_references: list[ExternalReferenceItem] = Field(default_factory=list)
     assumptions: list[str]
     generated_at: str
 
@@ -118,6 +154,8 @@ class SegmentSummary(BaseModel):
     avg_ice: float
     avg_monthly_kwh: float
     share_pct: float
+    potential_saving_kwh_month: float = 0.0
+    potential_saving_cop_month: float = 0.0
 
 
 class RiskDistributionItem(BaseModel):
@@ -132,10 +170,12 @@ class PortfolioSummaryResponse(BaseModel):
     avg_ice: float
     avg_monthly_kwh: float
     high_risk_households: int
+    creg_surcharge_risk_households: int = 0
     total_potential_saving_cop_month: float
     ice_histogram: list[IceHistogramBin]
     tariff_risk_distribution: list[RiskDistributionItem]
     segments: list[SegmentSummary]
+    pillar_impact_matrix: list[PillarImpactRow] = Field(default_factory=list)
 
 
 class HouseholdSummaryItem(BaseModel):
@@ -194,14 +234,19 @@ class ElNinoSimulationResponse(BaseModel):
     sample_households: int = 0
     sample_avoided_peak_mw: float
     sample_saved_gwh: float
+    sample_saved_cop: float = 0.0
     cohort_scale_households: int
     cohort_avoided_peak_mw: float
     cohort_saved_gwh: float
+    cohort_saved_cop: float = 0.0
     avoided_peak_mw_ci90: ConfidenceInterval90 | None = None
     saved_gwh_ci90: ConfidenceInterval90 | None = None
     sample_high_risk_households: int | None = None
     projected_high_risk_households: int
     protected_households_from_mora: int = 0
+    sample_creg_surcharge_households: int = 0
+    cohort_creg_surcharge_households: int = 0
+    creg_surcharge_cop_avoided: float = 0.0
     equivalent_peak_homes: int = 0
     segment_contributions: list[ElNinoSegmentContribution] = Field(default_factory=list)
     peak_hours: list[int]
@@ -256,6 +301,14 @@ class EndUseLayer1(BaseModel):
     bloque_diurno_pct: float
     pico_nocturno_pct: float
     componente_reactiva_o_picos_pct: float
+    carga_base_kwh_month: float = 0.0
+    bloque_diurno_kwh_month: float = 0.0
+    pico_nocturno_kwh_month: float = 0.0
+    componente_reactiva_o_picos_kwh_month: float = 0.0
+    carga_base_cop_month: float = 0.0
+    bloque_diurno_cop_month: float = 0.0
+    pico_nocturno_cop_month: float = 0.0
+    componente_reactiva_o_picos_cop_month: float = 0.0
 
 
 class EndUseLayer2Range(BaseModel):
@@ -263,6 +316,8 @@ class EndUseLayer2Range(BaseModel):
     label: str
     min_pct: int
     max_pct: int
+    estimated_kwh_min: float = 0.0
+    estimated_kwh_max: float = 0.0
     estimated_cop_min: int = 0
     estimated_cop_max: int = 0
     signal_status: str = "moderada"
@@ -274,6 +329,15 @@ class EndUsesTwoLayers(BaseModel):
     layer_2_orientative: list[EndUseLayer2Range]
     coherence_score: float = 0.0
     methodology_note: str
+
+
+class CregGoalSummary(BaseModel):
+    meta_daily_kwh: float = 0.0
+    recent_daily_kwh: float = 0.0
+    ratio_pct: float = 0.0
+    band: str = "neutral_90_110"
+    excess_kwh_month: float = 0.0
+    surcharge_factor: float = 1.30
 
 
 class RecommendationItem(BaseModel):
@@ -288,6 +352,7 @@ class RecommendationItem(BaseModel):
     rule_reason: str
     trigger_signal: str = ""
     trigger_signal_label: str = ""
+    linked_nilm_signal_key: str = ""
     projected_ice_delta: float = 0.0
 
 
@@ -304,6 +369,10 @@ class HouseholdDetailResponse(BaseModel):
     monthly_kwh: float
     days_observed: int | None = None
     anomaly_total_count: int | None = None
+    personal_peak_hour: int | None = None
+    personal_peak_kw: float | None = None
+    peak_regime: str | None = None
+    creg_101_120: CregGoalSummary | None = None
     peak_hours: list[int]
     hourly_curve: list[HourlyCurvePoint]
     anomalies: list[AnomalyEvent]
