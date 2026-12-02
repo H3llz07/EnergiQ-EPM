@@ -316,6 +316,8 @@ export interface components {
         };
         /** ElNinoSegmentContribution */
         ElNinoSegmentContribution: {
+            /** Avg Peak Kw */
+            avg_peak_kw?: number | null;
             /** Avoided Peak Mw */
             avoided_peak_mw: number;
             /** Households Count */
@@ -511,6 +513,8 @@ export interface components {
         HouseholdDetailResponse: {
             /** Anomalies */
             anomalies: components["schemas"]["AnomalyEvent"][];
+            /** Anomaly Total Count */
+            anomaly_total_count?: number | null;
             /** Coverage Status */
             coverage_status: string;
             /**
@@ -518,6 +522,8 @@ export interface components {
              * @enum {string}
              */
             dataset_mode: "synthetic_demo" | "epm_real";
+            /** Days Observed */
+            days_observed?: number | null;
             end_uses: components["schemas"]["EndUsesTwoLayers"];
             /** Hourly Curve */
             hourly_curve: components["schemas"]["HourlyCurvePoint"][];

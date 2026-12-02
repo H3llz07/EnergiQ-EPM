@@ -511,6 +511,7 @@ def simulate_el_nino(
             "segment": str(seg_name),
             "label": str(seg_lbl),
             "households_count": int(cnt),
+            "avg_peak_kw": round(float(pk) / float(cnt), 2) if int(cnt) > 0 else 0.0,
             "avoided_peak_mw": round(
                 (float(pk) * peak_shift_pct * adoption_rate * scale_factor) / 1000.0, 2
             ),

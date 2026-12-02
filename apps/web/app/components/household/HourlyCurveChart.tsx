@@ -22,8 +22,68 @@ interface HourlyCurveChartProps {
   household: HouseholdDetailResponse;
 }
 
+export interface HourlyCurveTooltipPayloadItem {
+  payload?: {
+    label: string;
+    kw: number;
+    segmentAvgKw: number;
+    anomalyKw: number | null;
+  };
+}
+
+export interface HourlyCurveTooltipProps {
+  active?: boolean;
+  payload?: ReadonlyArray<HourlyCurveTooltipPayloadItem>;
+  householdId: string;
+  segmentLabel: string;
+}
+
+export function formatAnomalyTimestamp(ts: string): string {
+  const clean = ts.trim();
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(clean);
+  if (match) {
+    return `${match[1]} · ${match[2]}`;
+  }
+  return clean;
+}
+
+export function HourlyCurveTooltip({
+  active,
+  payload,
+  householdId,
+  segmentLabel,
+}: HourlyCurveTooltipProps) {
+  if (!active || !payload?.length || !payload[0]?.payload) return null;
+  const pt = payload[0].payload;
+  const hasAnomaly = pt.anomalyKw !== null && pt.anomalyKw !== undefined;
+
+  return (
+    <div style={CHART_TOOLTIP_STYLE} className="space-y-1.5 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-bold text-ink tabular-nums">{pt.label}</span>
+        {hasAnomaly && (
+          <span className="inline-flex items-center rounded-full bg-risk-high-bg border border-risk-high-border px-2 py-0.5 text-[10px] font-semibold text-risk-high">
+            Franja con anomalías recurrentes
+          </span>
+        )}
+      </div>
+      <div className="space-y-0.5 tabular-nums">
+        <p className="text-ink">
+          <span className="font-semibold text-epm-deep">Hogar {householdId}:</span>{" "}
+          {formatDec2(pt.kw)} kW
+        </p>
+        <p className="text-ink-muted">
+          <span className="font-medium">Promedio {segmentLabel}:</span>{" "}
+          {formatDec2(pt.segmentAvgKw)} kW
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
   const { peakStartLabel, peakEndLabel, peakWindowText } = getPeakWindowMeta(household.peak_hours);
+  const anomalyTotal = household.anomaly_total_count ?? household.anomalies.length;
 
   const chartData = useMemo(
     () =>
@@ -56,8 +116,9 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
             Ventana punta {peakWindowText}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-risk-high-bg border border-risk-high-border px-2.5 py-1 font-semibold text-risk-high tabular-nums">
-            {household.anomalies.length}{" "}
-            {household.anomalies.length === 1 ? "anomalía detectada" : "anomalías detectadas"}
+            {anomalyTotal}{" "}
+            {anomalyTotal === 1 ? "anomalía severa" : "anomalías severas"}
+            {household.days_observed != null && ` · en ${household.days_observed} días`}
           </span>
         </div>
       </div>
@@ -88,17 +149,12 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               unit=" kW"
             />
             <Tooltip
-              contentStyle={CHART_TOOLTIP_STYLE}
-              formatter={(value, name) => {
-                if (value === null || value === undefined) return ["—", name];
-                const label =
-                  name === "kw"
-                    ? `Hogar ${household.household_id}`
-                    : name === "segmentAvgKw"
-                      ? `Promedio ${household.segment_label}`
-                      : "Hora con anomalía";
-                return [`${formatDec2(Number(value))} kW`, label];
-              }}
+              content={
+                <HourlyCurveTooltip
+                  householdId={household.household_id}
+                  segmentLabel={household.segment_label}
+                />
+              }
             />
             <Legend
               verticalAlign="top"
@@ -138,6 +194,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               fill="#C94A38"
               stroke="#FFFFFF"
               strokeWidth={2}
+              tooltipType="none"
               isAnimationActive={shouldAnimateCharts()}
               animationDuration={350}
             />
@@ -146,24 +203,29 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
       </div>
 
       {household.anomalies.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-border-epm grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {household.anomalies.slice(0, 6).map((an) => (
-            <div
-              key={`${an.timestamp}-${an.hour}`}
-              className="rounded-xl border border-border-epm bg-canvas p-3 flex items-start gap-2.5 text-xs"
-            >
-              <AlertCircle className="size-4 text-risk-high shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-0.5">
-                <p className="font-bold text-ink tabular-nums">
-                  {an.timestamp} · {formatDec2(an.observed_kwh)} kW
-                </p>
-                <p className="text-[11px] text-ink-muted tabular-nums">
-                  Esperado: {formatDec2(an.expected_kwh)} kW · Z-MAD: {formatDec1(an.z_score)}
-                </p>
-                <p className="text-ink-muted leading-snug">{an.reason}</p>
+        <div className="mt-4 pt-4 border-t border-border-epm space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted">
+            Eventos más severos (top 6 por |Z-MAD|)
+          </h3>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {household.anomalies.slice(0, 6).map((an) => (
+              <div
+                key={`${an.timestamp}-${an.hour}`}
+                className="rounded-xl border border-border-epm bg-canvas p-3 flex items-start gap-2.5 text-xs"
+              >
+                <AlertCircle className="size-4 text-risk-high shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-0.5">
+                  <p className="font-bold text-ink tabular-nums">
+                    {formatAnomalyTimestamp(an.timestamp)} · {formatDec2(an.observed_kwh)} kW
+                  </p>
+                  <p className="text-[11px] text-ink-muted tabular-nums">
+                    Esperado: {formatDec2(an.expected_kwh)} kW · Z-MAD: {formatDec1(an.z_score)}
+                  </p>
+                  <p className="text-ink-muted leading-snug">{an.reason}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </section>

@@ -54,6 +54,9 @@ def test_simulate_el_nino_exact_units_and_bounds():
     assert res["projected_high_risk_households"] >= 25
     assert res["protected_households_from_mora"] >= 0
     assert len(res["segment_contributions"]) >= 1
+    for seg in res["segment_contributions"]:
+        assert "avg_peak_kw" in seg
+        assert seg["avg_peak_kw"] == pytest.approx(1.0, abs=1e-6)
     assert len(res["hourly_curve"]) == 24
 
     # Adoption = 0.0 must yield exactly 0.0 MW and 0.0 GWh

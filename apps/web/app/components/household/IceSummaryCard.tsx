@@ -117,6 +117,11 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
           </div>
         ))}
       </div>
+
+      <p className="text-[11px] text-ink-muted leading-relaxed">
+        Puntajes relativos al grupo par (<strong>{household.peer_group}</strong>) con suavizado
+        estadístico en extremos (P5–P95).
+      </p>
     </div>
   );
 }

@@ -74,6 +74,7 @@ def _seed_full_artifacts(data_dir: Path, dataset_mode: str = "synthetic_demo") -
             "current_bill_cop": [267000.0, 160200.0],
             "projected_bill_increase_cop": [40050.0, 24030.0],
             "days_overdue": [15, 0],
+            "days_observed": [30, 30],
             "monthly_kwh": [300.0, 180.0],
             "peak_kw": [1.0, 0.5],
             "potential_saving_kwh": [27.0, 12.0],
@@ -398,3 +399,61 @@ def test_ci90_signed_attributions_slice_alignment_and_non_list_json_resilience(
     assert hh2_res.status_code == 200
     assert hh2_res.json()["end_uses"]["layer_2_orientative"] == []
     assert hh2_res.json()["tariff_risk"]["risk_driver_attributions"] == []
+
+
+def test_household_detail_prioritizes_top_24_anomalies_and_days_observed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_full_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    # Seed 28 anomalies for HH_0001 with varied |z_score| and tied severities
+    anomalies_rows = []
+    for idx in range(28):
+        # First 4 share z_score=5.0 or -5.0 to test tie-breaking by timestamp desc
+        if idx < 4:
+            z_val = -5.0 if idx % 2 == 0 else 5.0
+        else:
+            z_val = 2.0 + (idx * 0.08)
+        anomalies_rows.append(
+            {
+                "household_id": "HH_0001",
+                "timestamp": f"2026-10-{idx + 1:02d}T19:00:00",
+                "hour": 19,
+                "observed_kwh": 2.5,
+                "expected_kwh": 0.9,
+                "z_score": z_val,
+                "reason": "Pico anómalo",
+            }
+        )
+    pl.DataFrame(anomalies_rows).write_parquet(tmp_path / "anomaly_events.parquet")
+
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+    client = TestClient(app)
+
+    resp = client.get("/api/households/HH_0001")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["days_observed"] == 30
+    assert payload["anomaly_total_count"] == 28
+    assert len(payload["anomalies"]) == 24
+
+    # Top 4 must have |z_score| == 5.0 ordered newest timestamp first
+    top_four = payload["anomalies"][:4]
+    assert [abs(ev["z_score"]) for ev in top_four] == [5.0, 5.0, 5.0, 5.0]
+    assert [ev["timestamp"] for ev in top_four] == [
+        "2026-10-04T19:00:00",
+        "2026-10-03T19:00:00",
+        "2026-10-02T19:00:00",
+        "2026-10-01T19:00:00",
+    ]
+    # Remaining events must be non-increasing by |z_score|
+    abs_scores = [abs(ev["z_score"]) for ev in payload["anomalies"]]
+    assert abs_scores == sorted(abs_scores, reverse=True)
+
+    # El Nino segment_contributions must expose avg_peak_kw
+    nino_resp = client.post("/api/portfolio/el-nino/simulate", json={"preset": "base"})
+    assert nino_resp.status_code == 200
+    for seg in nino_resp.json()["segment_contributions"]:
+        assert seg["avg_peak_kw"] is not None
+        assert seg["avg_peak_kw"] >= 0.0

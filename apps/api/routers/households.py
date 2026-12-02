@@ -105,6 +105,18 @@ def get_household_detail(
         for pt in hh_hourly.iter_rows(named=True)
     ]
 
+    anomaly_total_count = len(raw_anomalies)
+    sorted_anomalies = sorted(
+        raw_anomalies,
+        key=lambda ev: str(ev["timestamp"]),
+        reverse=True,
+    )
+    sorted_anomalies.sort(
+        key=lambda ev: abs(float(ev["z_score"])),
+        reverse=True,
+    )
+    top_anomalies = sorted_anomalies[:24]
+
     anomalies: list[AnomalyEvent] = [
         AnomalyEvent(
             timestamp=str(ev["timestamp"]),
@@ -114,7 +126,7 @@ def get_household_detail(
             z_score=round(float(ev["z_score"]), 2),
             reason=str(ev["reason"]),
         )
-        for ev in raw_anomalies
+        for ev in top_anomalies
     ]
 
     layer2_raw_items = [
@@ -138,6 +150,9 @@ def get_household_detail(
     estab_raw = hh_row.get("estabilidad")
     carga_raw = hh_row.get("carga_base")
     calidad_raw = hh_row.get("calidad_electrica")
+
+    days_observed_raw = hh_row.get("days_observed")
+    days_observed = int(days_observed_raw) if days_observed_raw is not None else None
 
     return HouseholdDetailResponse(
         dataset_mode=dataset_mode,
@@ -166,6 +181,8 @@ def get_household_detail(
             risk_driver_attributions=risk_attributions,
         ),
         monthly_kwh=round(float(hh_row.get("monthly_kwh") or 0.0), 2),
+        days_observed=days_observed,
+        anomaly_total_count=anomaly_total_count,
         peak_hours=list(cfg.el_nino.peak_hours),
         hourly_curve=hourly_curve,
         anomalies=anomalies,
