@@ -790,6 +790,25 @@ describe("EnergiQ Frontend Critical Flows", () => {
     // Peer-group relative smoothing micro-note in IceSummaryCard
     expect(screen.getByText(/relativos al grupo par/i)).toBeInTheDocument();
     expect(screen.getByText(/suavizado/i)).toBeInTheDocument();
+
+    // Thousand-separator formatting + hidden recurrent-anomaly legend when no hourly markers exist
+    const noDotsHousehold: HouseholdDetailResponse = {
+      ...hh,
+      household_id: "H01",
+      anomaly_total_count: 1234,
+      days_observed: 501,
+      hourly_curve: hh.hourly_curve.map((pt) => ({ ...pt, is_anomaly: false })),
+    };
+    const { container: noDotsContainer } = render(
+      <MotionProviders>
+        <HourlyCurveChart household={noDotsHousehold} />
+      </MotionProviders>,
+    );
+    expect(screen.getByText(/1\.234 anomalías severas/i)).toBeInTheDocument();
+    expect(screen.getByText(/en 501 días/i)).toBeInTheDocument();
+    expect(
+      noDotsContainer.querySelector('[data-has-recurrent-anomalies="false"]'),
+    ).not.toBeNull();
   });
 
   it("ElNinoCurveTooltip and EpmElNinoRoute explain 65%/35% physics, adapt 3-segment grid, and display kW/hogar en punta", () => {
@@ -878,8 +897,21 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(container.querySelector(".xl\\:grid-cols-3")).not.toBeNull();
     expect(container.querySelector(".xl\\:grid-cols-4")).toBeNull();
 
-    expect(screen.getByText("Recorte en punta")).toBeInTheDocument();
-    expect(screen.getByText("Carga desplazada a valle")).toBeInTheDocument();
-    expect(screen.getByText("Sin cambio (madrugada)")).toBeInTheDocument();
+    expect(screen.getByText("Recorte en punta")).toHaveClass("bg-epm-tint", "text-epm-deep");
+    expect(screen.getByText("Carga desplazada a valle")).toHaveClass("bg-peak-tint");
+    expect(screen.getByText("Sin cambio (madrugada)")).toHaveClass("bg-canvas");
+
+    const twoSegSim: ElNinoSimulationResponse = {
+      ...sim,
+      segment_contributions: (sim.segment_contributions ?? []).slice(0, 2),
+    };
+    const { container: twoSegContainer } = renderWithRouter(
+      <MotionProviders>
+        <EpmElNinoRoute loaderData={twoSegSim} params={{}} matches={[] as never} />
+      </MotionProviders>,
+      "/epm/el-nino",
+    );
+    expect(twoSegContainer.querySelector(".xl\\:grid-cols-2")).not.toBeNull();
+    expect(twoSegContainer.querySelector(".xl\\:grid-cols-3")).toBeNull();
   });
 });

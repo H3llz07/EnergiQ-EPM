@@ -61,18 +61,28 @@ export function ElNinoCurveTooltip({ active, payload }: ElNinoCurveTooltipProps)
   if (!active || !payload?.length || !payload[0]?.payload) return null;
   const { label, baselineMw, flexibleMw } = payload[0].payload;
   const deltaMw = flexibleMw - baselineMw;
-  const deltaLabel =
-    deltaMw < -0.0005
-      ? "Recorte en punta"
-      : deltaMw > 0.0005
-        ? "Carga desplazada a valle"
-        : "Sin cambio (madrugada)";
-  const deltaText =
-    deltaMw > 0.0005
-      ? `+${formatDec2(deltaMw)} MW`
-      : deltaMw < -0.0005
-        ? `-${formatDec2(Math.abs(deltaMw))} MW`
-        : `${formatDec2(0)} MW`;
+  const isReduction = deltaMw < -0.0005;
+  const isRebound = deltaMw > 0.0005;
+  const deltaLabel = isReduction
+    ? "Recorte en punta"
+    : isRebound
+      ? "Carga desplazada a valle"
+      : "Sin cambio (madrugada)";
+  const deltaText = isRebound
+    ? `+${formatDec2(deltaMw)} MW`
+    : isReduction
+      ? `-${formatDec2(Math.abs(deltaMw))} MW`
+      : `${formatDec2(0)} MW`;
+  const deltaBadgeClass = isReduction
+    ? "border-epm-mid/40 bg-epm-tint text-epm-deep"
+    : isRebound
+      ? "border-[#EBD282] bg-peak-tint text-[#6F4F00]"
+      : "border-border-epm bg-canvas text-ink-muted";
+  const deltaTextClass = isReduction
+    ? "text-epm-deep font-semibold"
+    : isRebound
+      ? "text-[#7A5600] font-semibold"
+      : "text-ink-muted font-semibold";
 
   return (
     <div
@@ -81,7 +91,9 @@ export function ElNinoCurveTooltip({ active, payload }: ElNinoCurveTooltipProps)
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-bold text-ink tabular-nums">{label}</span>
-        <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+        <span
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${deltaBadgeClass}`}
+        >
           {deltaLabel}
         </span>
       </div>
@@ -93,7 +105,7 @@ export function ElNinoCurveTooltip({ active, payload }: ElNinoCurveTooltipProps)
           <span className="font-semibold text-epm-deep">Demanda con flexibilidad (MW):</span>{" "}
           {formatDec1(flexibleMw)} MW
         </p>
-        <p className="text-ink">
+        <p className={deltaTextClass}>
           <span className="font-semibold">Δ MW:</span> {deltaText}
         </p>
       </div>
@@ -583,11 +595,15 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
           </div>
 
           <div
-            className={
-              (result.segment_contributions ?? []).length <= 3
-                ? "grid sm:grid-cols-2 xl:grid-cols-3 gap-3.5"
-                : "grid sm:grid-cols-2 xl:grid-cols-4 gap-3.5"
-            }
+            className={`grid sm:grid-cols-2 ${
+              (result.segment_contributions ?? []).length === 1
+                ? "xl:grid-cols-1"
+                : (result.segment_contributions ?? []).length === 2
+                  ? "xl:grid-cols-2"
+                  : (result.segment_contributions ?? []).length === 3
+                    ? "xl:grid-cols-3"
+                    : "xl:grid-cols-4"
+            } gap-3.5`}
           >
             {(result.segment_contributions ?? []).map((seg) => (
               <div
