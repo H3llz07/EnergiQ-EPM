@@ -24,4 +24,11 @@ def get_data_status(store: ArtifactStore = Depends(get_store)) -> DataStatusResp
     store.assert_dataset_mode_allowed(settings.DATASET_MODE)
     metrics = store.load_audit_metrics()
     default_hid = metrics.get("default_household_id") or store.get_default_household_id()
-    return DataStatusResponse(**{**metrics, "default_household_id": default_hid})
+    active_k = int(metrics.get("active_k") or 0) or len(metrics.get("silhouette_rows", []))
+    return DataStatusResponse(
+        **{
+            **metrics,
+            "default_household_id": default_hid,
+            "active_k": active_k,
+        }
+    )

@@ -339,3 +339,108 @@ def test_portfolio_null_guards_and_search_max_length(
     # Search > 120 chars must be rejected with 422
     too_long = client.get("/api/portfolio/households", params={"search": "a" * 121})
     assert too_long.status_code == 422
+
+
+def test_block_a_exposes_audit_creg_segment_savings_and_pillar_matrix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_processed_artifacts(tmp_path, dataset_mode="epm_real")
+    audit_path = tmp_path / "audit_metrics.json"
+    audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    audit.update(
+        {
+            "has_notifications": False,
+            "active_k": 3,
+            "billing_status_audit": {
+                "policy": "hybrid_cancelada_v1",
+                "raw_rows": 345,
+                "retained_rows": 321,
+                "excluded_rows": 24,
+                "pagada_rows": 268,
+                "pendiente_rows": 50,
+                "cancelada_raw_rows": 27,
+                "cancelada_unpaid_excluded": 22,
+                "cancelada_paid_with_sibling_excluded": 2,
+                "cancelada_paid_retained": 3,
+                "billing_period_min": "2025-05-13",
+                "billing_period_max": "2026-09-11",
+                "effective_ref_date": "2026-09-14",
+            },
+            "billing_ami_reconciliation": {
+                "cycles_compared": 300,
+                "median_ratio": 1.02,
+                "p25_ratio": 0.95,
+                "p75_ratio": 1.08,
+                "mean_abs_diff_pct": 6.4,
+                "note": "Conciliación mediana kWh facturados vs AMI dentro de tolerancia.",
+            },
+            "pillar_impact_matrix": [
+                {
+                    "pillar": f"Pilar {i}",
+                    "finding": f"Hallazgo {i}",
+                    "decision": f"Decisión {i}",
+                    "energy_impact": f"{i * 10} kWh/mes",
+                    "money_impact_cop": f"$ {i * 7700:,} COP/mes",
+                }
+                for i in range(1, 6)
+            ],
+            "external_references": [
+                {
+                    "decision_area": "Meta individual El Niño",
+                    "entity": "CREG",
+                    "document": "Resolución CREG 101 120 de 2026",
+                    "source_domain": "creg.gov.co",
+                    "year": "2026",
+                    "consulted_at": "2026-12-02",
+                    "justification": "Define bandas <90%, 90-110% y >110%.",
+                }
+            ],
+        }
+    )
+    audit_path.write_text(json.dumps(audit), encoding="utf-8")
+
+    hh_df = pl.read_parquet(tmp_path / "households_ice.parquet").with_columns(
+        pl.Series(
+            "creg_band",
+            [
+                "recargo_gt_110",
+                "neutral_90_110",
+                "credito_lt_90",
+                "recargo_gt_110",
+                "neutral_90_110",
+            ],
+        ),
+        pl.Series("creg_excess_kwh_month", [24.0, 0.0, 0.0, 12.5, 0.0]),
+    )
+    hh_df.write_parquet(tmp_path / "households_ice.parquet")
+
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "DATASET_MODE", "epm_real")
+    client = TestClient(app)
+
+    status_resp = client.get("/api/diagnostics/data-status")
+    assert status_resp.status_code == 200
+    st = status_resp.json()
+    assert st["has_notifications"] is False
+    assert st["active_k"] == 3
+    assert st["billing_status_audit"]["cancelada_unpaid_excluded"] == 22
+    assert st["billing_ami_reconciliation"]["cycles_compared"] == 300
+    assert len(st["pillar_impact_matrix"]) == 5
+    assert len(st["external_references"]) == 1
+
+    summary_resp = client.get("/api/portfolio/summary")
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert summary["creg_surcharge_risk_households"] == 2
+    assert len(summary["pillar_impact_matrix"]) == 5
+
+    by_seg = {s["segment"]: s for s in summary["segments"]}
+    assert by_seg["pico_nocturno"]["potential_saving_kwh_month"] == pytest.approx(80.0, abs=1e-2)
+    assert by_seg["pico_nocturno"]["potential_saving_cop_month"] == pytest.approx(71200.0, abs=1e-2)
+    assert by_seg["eficiente_estable"]["potential_saving_kwh_month"] == pytest.approx(
+        22.0, abs=1e-2
+    )
+    assert by_seg["eficiente_estable"]["potential_saving_cop_month"] == pytest.approx(
+        19580.0, abs=1e-2
+    )

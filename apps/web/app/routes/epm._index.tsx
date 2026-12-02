@@ -324,6 +324,16 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
                 </li>
               ))}
             </ul>
+
+            <div className="mt-3 pt-3 border-t border-border-epm flex items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="font-medium text-ink-muted">CREG 101 120 (recargo)</span>
+              <span className="inline-flex items-center rounded-full border border-risk-medium-border bg-risk-medium-bg px-2.5 py-0.5 font-semibold text-risk-medium">
+                {formatInt(summary.creg_surcharge_risk_households ?? 0)}{" "}
+                {(summary.creg_surcharge_risk_households ?? 0) === 1
+                  ? "hogar en banda >110%"
+                  : "hogares en banda >110%"}
+              </span>
+            </div>
           </div>
 
           <Link
@@ -428,12 +438,64 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
                       {formatInt(seg.avg_monthly_kwh)} kWh
                     </dd>
                   </div>
+                  <div className="col-span-2 pt-1.5 border-t border-border-epm/60 flex items-center justify-between gap-2">
+                    <dt className="text-ink-muted">Oportunidad mensual</dt>
+                    <dd className="font-bold text-epm-primary">
+                      {formatCop(seg.potential_saving_cop_month ?? 0)}
+                      <span className="ms-1 text-[11px] font-medium text-ink-muted">
+                        ({formatInt(seg.potential_saving_kwh_month ?? 0)} kWh)
+                      </span>
+                    </dd>
+                  </div>
                 </dl>
               </Link>
             );
           })}
         </div>
       </section>
+
+      {(summary.pillar_impact_matrix ?? []).length > 0 && (
+        <section className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-ink">
+              Matriz de Impacto por Pilar (Hallazgo → Decisión → Energía y COP)
+            </h2>
+            <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
+              Trazabilidad ejecutiva de los 5 pilares analíticos sobre la cartera evaluada.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border-epm text-ink-muted">
+                  <th className="py-2.5 pe-4 font-semibold">Pilar</th>
+                  <th className="py-2.5 pe-4 font-semibold">Hallazgo</th>
+                  <th className="py-2.5 pe-4 font-semibold">Decisión</th>
+                  <th className="py-2.5 pe-4 font-semibold">Energía</th>
+                  <th className="py-2.5 font-semibold text-end">Dinero (COP)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-epm/70">
+                {(summary.pillar_impact_matrix ?? []).map((row) => (
+                  <tr key={row.pillar} className="align-top">
+                    <td className="py-2.5 pe-4 font-bold text-ink whitespace-nowrap">
+                      {row.pillar}
+                    </td>
+                    <td className="py-2.5 pe-4 text-ink-muted">{row.finding}</td>
+                    <td className="py-2.5 pe-4 text-ink">{row.decision}</td>
+                    <td className="py-2.5 pe-4 font-semibold text-epm-deep tabular-nums whitespace-nowrap">
+                      {row.energy_impact}
+                    </td>
+                    <td className="py-2.5 font-bold text-epm-primary tabular-nums text-end whitespace-nowrap">
+                      {row.money_impact_cop}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </AppShell>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, CheckCircle2, ExternalLink, Layers, Shield, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, ExternalLink, Layers, Shield, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { Link } from "react-router";
 import { APP_LINKS } from "~/config/links";
@@ -166,6 +166,48 @@ export function TechnicalGuideModal({ open, onClose }: TechnicalGuideModalProps)
                   reactiva/picos). <strong>Capa 2 (Rangos sin submedición):</strong> bandas
                   porcentuales orientativas para evitar falsa precisión sin medición por circuito.
                 </p>
+              </section>
+
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-epm-deep">
+                  <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                  <h2>4. Privacidad de datos y espectro horario 24h</h2>
+                </div>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Por protección de datos (Sec. 13), variables como{" "}
+                  <strong>estrato, ubicación, tipo de vivienda y notificaciones</strong> no están
+                  disponibles en el dataset real EPM; el ICE evalúa pares sobre cohorte global. En
+                  lugar de mirar solo 18:00–20:59, el sistema perfila el{" "}
+                  <strong>espectro horario 24h completo</strong> (ventana móvil personal de 3h y
+                  regímenes horarios) junto a la punta oficial del SIN.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="text-xs font-semibold text-ink-muted">
+                  5. Fuentes regulatorias y sectoriales citadas (2022–2026)
+                </h2>
+                <ul className="space-y-1 text-xs text-ink-muted">
+                  {(dataStatus?.external_references ?? []).length > 0 ? (
+                    (dataStatus?.external_references ?? []).map((ref) => (
+                      <li key={`${ref.entity}-${ref.document}`}>
+                        <strong className="text-ink">{ref.entity}:</strong> {ref.document} (
+                        {ref.year}) — {ref.justification}
+                      </li>
+                    ))
+                  ) : (
+                    <>
+                      <li>
+                        <strong className="text-ink">CREG:</strong> Resolución CREG 101 120 de
+                        2026 (meta individual y bandas &lt;90%, 90–110%, &gt;110%).
+                      </li>
+                      <li>
+                        <strong className="text-ink">XM / EPM / IPMVP:</strong> Punta SIN
+                        18:00–20:59, tarifa CU 2026 y protocolo de verificación Opción C.
+                      </li>
+                    </>
+                  )}
+                </ul>
               </section>
 
               <section className="rounded-xl bg-canvas border border-border-epm p-4 space-y-2.5">

@@ -13,16 +13,18 @@ from apps.api.schemas import (
     HouseholdListResponse,
     HouseholdSummaryItem,
     IceHistogramBin,
+    PillarImpactRow,
     PortfolioSummaryResponse,
     RiskDistributionItem,
     RiskLevel,
     SegmentSummary,
 )
 from apps.api.store import ArtifactStore
+from energiq.contracts import ARTIFACT_FILES
 
 router = APIRouter(tags=["portfolio"])
 _SUMMARY_LOCK = threading.Lock()
-_SUMMARY_CACHE: dict[tuple[str, int, str], PortfolioSummaryResponse] = {}
+_SUMMARY_CACHE: dict[tuple[str, int, int, str], PortfolioSummaryResponse] = {}
 
 SortColumn = Literal[
     "ice_score",
@@ -76,13 +78,26 @@ def get_portfolio_summary(
     store: ArtifactStore = Depends(get_store),
 ) -> PortfolioSummaryResponse:
     dataset_mode = store.assert_dataset_mode_allowed(settings.DATASET_MODE)
-    cache_key = (str(store.data_path.resolve()), store.get_households_mtime_ns(), dataset_mode)
+    audit_path = store.data_path / ARTIFACT_FILES["audit_metrics"]
+    audit_mtime_ns = audit_path.stat().st_mtime_ns if audit_path.exists() else 0
+    cache_key = (
+        str(store.data_path.resolve()),
+        store.get_households_mtime_ns(),
+        audit_mtime_ns,
+        dataset_mode,
+    )
     with _SUMMARY_LOCK:
         cached = _SUMMARY_CACHE.get(cache_key)
         if cached is not None:
             return cached.model_copy(deep=True)
 
     df = store.load_households_ice()
+    audit_metrics = store.load_audit_metrics() if audit_path.exists() else {}
+    pillar_impact_matrix = [
+        PillarImpactRow(**row)
+        for row in audit_metrics.get("pillar_impact_matrix", [])
+        if isinstance(row, dict)
+    ]
     total = df.height
 
     if total == 0:
@@ -92,12 +107,14 @@ def get_portfolio_summary(
             avg_ice=0.0,
             avg_monthly_kwh=0.0,
             high_risk_households=0,
+            creg_surcharge_risk_households=0,
             total_potential_saving_cop_month=0.0,
             ice_histogram=_build_ice_histogram(df),
             tariff_risk_distribution=[
                 RiskDistributionItem(risk_level=lvl, count=0, share_pct=0.0) for lvl in RISK_LEVELS
             ],
             segments=[],
+            pillar_impact_matrix=pillar_impact_matrix,
         )
 
     agg_row = df.select(
@@ -106,6 +123,22 @@ def get_portfolio_summary(
         (pl.col("tariff_risk_level") == "alto").sum().cast(pl.Int64).alias("high_risk"),
         pl.col("potential_saving_cop").sum().alias("total_saving_cop"),
     ).row(0, named=True)
+
+    creg_surcharge_risk_households = 0
+    has_creg_band = "creg_band" in df.columns
+    has_creg_excess = "creg_excess_kwh_month" in df.columns
+    if has_creg_band or has_creg_excess:
+        band_cond = (
+            (pl.col("creg_band").cast(pl.String) == "recargo_gt_110").fill_null(False)
+            if has_creg_band
+            else pl.lit(False)
+        )
+        excess_cond = (
+            (pl.col("creg_excess_kwh_month").fill_null(0.0) > 0.0)
+            if has_creg_excess
+            else pl.lit(False)
+        )
+        creg_surcharge_risk_households = int(df.filter(band_cond | excess_cond).height)
 
     avg_ice = round(float(agg_row["avg_ice"] or 0.0), 2)
     avg_monthly_kwh = round(float(agg_row["avg_monthly_kwh"] or 0.0), 2)
@@ -125,13 +158,24 @@ def get_portfolio_summary(
         for level in RISK_LEVELS
     ]
 
+    seg_aggs: list[pl.Expr] = [
+        pl.len().alias("households_count"),
+        pl.col("ice_score").drop_nulls().mean().alias("avg_ice"),
+        pl.col("monthly_kwh").mean().alias("avg_monthly_kwh"),
+        (
+            pl.col("potential_saving_kwh").fill_null(0.0).sum()
+            if "potential_saving_kwh" in df.columns
+            else pl.lit(0.0)
+        ).alias("potential_saving_kwh_month"),
+        (
+            pl.col("potential_saving_cop").fill_null(0.0).sum()
+            if "potential_saving_cop" in df.columns
+            else pl.lit(0.0)
+        ).alias("potential_saving_cop_month"),
+    ]
     seg_rows = (
         df.group_by(["segment", "segment_label"])
-        .agg(
-            pl.len().alias("households_count"),
-            pl.col("ice_score").drop_nulls().mean().alias("avg_ice"),
-            pl.col("monthly_kwh").mean().alias("avg_monthly_kwh"),
-        )
+        .agg(seg_aggs)
         .sort("households_count", descending=True)
     )
     segments = [
@@ -142,6 +186,8 @@ def get_portfolio_summary(
             avg_ice=round(float(r["avg_ice"] or 0.0), 2),
             avg_monthly_kwh=round(float(r["avg_monthly_kwh"] or 0.0), 2),
             share_pct=round((int(r["households_count"]) / total) * 100.0, 2),
+            potential_saving_kwh_month=round(float(r["potential_saving_kwh_month"] or 0.0), 2),
+            potential_saving_cop_month=round(float(r["potential_saving_cop_month"] or 0.0), 2),
         )
         for r in seg_rows.iter_rows(named=True)
     ]
@@ -152,10 +198,12 @@ def get_portfolio_summary(
         avg_ice=avg_ice,
         avg_monthly_kwh=avg_monthly_kwh,
         high_risk_households=high_risk_households,
+        creg_surcharge_risk_households=creg_surcharge_risk_households,
         total_potential_saving_cop_month=total_saving_cop,
         ice_histogram=_build_ice_histogram(df),
         tariff_risk_distribution=risk_dist,
         segments=segments,
+        pillar_impact_matrix=pillar_impact_matrix,
     )
     with _SUMMARY_LOCK:
         _SUMMARY_CACHE[cache_key] = response
