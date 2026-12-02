@@ -372,33 +372,38 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-start border-collapse">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla de hogares priorizados"
+              className="overflow-x-auto"
+            >
+              <table className="epm-table-clean w-full text-start border-collapse">
                 <caption className="visually-hidden">
                   Listado paginado de hogares con puntaje ICE, riesgo tarifario y potencial de
                   ahorro mensual
                 </caption>
                 <thead>
                   <tr className="bg-subtle/80 border-b border-border-epm text-xs font-semibold text-ink-muted">
-                    <th scope="col" className="py-2.5 ps-5 pe-3 text-start">
+                    <th scope="col" className="py-2.5 ps-4 pe-2.5 text-start">
                       ID Hogar
                     </th>
-                    <th scope="col" className="py-2.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-2.5 text-start">
                       Segmento
                     </th>
-                    <th scope="col" className="py-2.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-2.5 text-start">
                       ICE (0–100)
                     </th>
-                    <th scope="col" className="py-2.5 px-3 text-start">
+                    <th scope="col" className="py-2.5 px-2.5 text-start">
                       Riesgo Tarifario
                     </th>
-                    <th scope="col" className="py-2.5 px-3 text-end">
-                      Consumo mensual
+                    <th scope="col" className="py-2.5 px-2.5 text-end">
+                      Consumo
                     </th>
-                    <th scope="col" className="py-2.5 px-3 text-end">
+                    <th scope="col" className="py-2.5 px-2.5 text-end">
                       Ahorro potencial
                     </th>
-                    <th scope="col" className="py-2.5 ps-3 pe-5 text-end">
+                    <th scope="col" className="py-2.5 ps-2.5 pe-4 text-end">
                       Acción
                     </th>
                   </tr>
@@ -412,38 +417,36 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                         key={h.household_id}
                         className="hover:bg-canvas/80 transition-colors duration-100"
                       >
-                        <td className="py-2.5 ps-5 pe-3 whitespace-nowrap">
+                        <td className="py-2.5 ps-4 pe-2.5 whitespace-nowrap">
                           <div className="font-bold text-ink tabular-nums">{h.household_id}</div>
-                          <div className="text-xs text-ink-muted">
-                            {h.coverage_status === "sufficient"
-                              ? "Cobertura AMI suficiente"
-                              : "Cobertura insuficiente"}
+                          <div className="text-[11px] text-ink-muted">
+                            {h.coverage_status === "sufficient" ? "AMI suficiente" : "Insuficiente"}
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           <span
-                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold max-w-[170px]"
                             style={{
                               backgroundColor: segMeta.badgeBg,
                               color: segMeta.badgeText,
                             }}
                           >
                             <span
-                              className="size-1.5 rounded-full"
+                              className="size-1.5 rounded-full shrink-0"
                               style={{ backgroundColor: segMeta.color }}
                               aria-hidden="true"
                             />
-                            {h.segment_label}
+                            <span className="truncate">{h.segment_label}</span>
                           </span>
                         </td>
 
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-bold text-ink tabular-nums w-10">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-ink tabular-nums w-9">
                               {formatDec1(iceVal)}
                             </span>
-                            <div className="w-20 h-2 rounded-full bg-border-epm overflow-hidden">
+                            <div className="w-12 xl:w-16 h-2 rounded-full bg-border-epm overflow-hidden">
                               <div
                                 className="h-full rounded-full"
                                 style={{
@@ -455,15 +458,15 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           <RiskBadge level={h.tariff_risk_level} compact />
                         </td>
 
-                        <td className="py-2.5 px-3 text-end whitespace-nowrap tabular-nums text-ink">
+                        <td className="py-2.5 px-2.5 text-end whitespace-nowrap tabular-nums text-ink">
                           {formatInt(h.monthly_kwh)} kWh
                         </td>
 
-                        <td className="py-2.5 px-3 text-end whitespace-nowrap tabular-nums">
+                        <td className="py-2.5 px-2.5 text-end whitespace-nowrap tabular-nums">
                           <div className="font-semibold text-epm-primary">
                             {formatCop(h.potential_saving_cop)}/mes
                           </div>
@@ -472,11 +475,10 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           </div>
                         </td>
 
-                        <td className="py-2.5 ps-3 pe-5 text-end whitespace-nowrap">
+                        <td className="py-2.5 ps-2.5 pe-4 text-end whitespace-nowrap">
                           <Link
                             to={`/hogar/${encodeURIComponent(h.household_id)}`}
-                            viewTransition
-                            className="inline-flex items-center gap-1.5 ps-3.5 pe-3 py-1.5 rounded-full border border-border-epm bg-surface text-xs font-semibold text-ink hover:border-epm-primary hover:text-epm-primary transition-[border-color,color,transform] duration-150 active:scale-[0.96]"
+                            className="inline-flex items-center gap-1.5 ps-3 pe-2.5 py-1.5 rounded-full border border-border-epm bg-surface text-xs font-semibold text-ink hover:border-epm-primary hover:text-epm-primary transition-[border-color,color,transform] duration-150 active:scale-[0.96]"
                           >
                             <span>Ver ficha</span>
                             <ArrowRight className="size-3.5" aria-hidden="true" />

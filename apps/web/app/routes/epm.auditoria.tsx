@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { m } from "motion/react";
+import { SPRING_SNAPPY } from "~/lib/motion";
 import {
   Bar,
   BarChart,
@@ -310,6 +312,57 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                           </div>
                         </dl>
 
+                        {paymentModel.model_benchmark && paymentModel.model_benchmark.length > 0 && (
+                          <div className="space-y-2 pt-2 border-t border-border-epm">
+                            <p className="text-xs font-semibold text-ink">
+                              Benchmark comparativo de modelos (OOF):
+                            </p>
+                            <div className="overflow-x-auto">
+                              <table className="epm-table-clean w-full border-collapse text-xs tabular-nums">
+                                <thead>
+                                  <tr className="border-b border-border-epm text-ink-muted">
+                                    <th scope="col" className="py-1.5 pe-3 text-start font-semibold">
+                                      Modelo
+                                    </th>
+                                    <th scope="col" className="py-1.5 px-2 text-end font-semibold">
+                                      ROC-AUC
+                                    </th>
+                                    <th scope="col" className="py-1.5 px-2 text-end font-semibold">
+                                      PR-AUC
+                                    </th>
+                                    <th scope="col" className="py-1.5 ps-2 text-end font-semibold">
+                                      Brier
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border-epm/70">
+                                  {paymentModel.model_benchmark.map((row) => (
+                                    <tr key={row.model_name}>
+                                      <td className="py-1.5 pe-3 font-medium text-ink">
+                                        {row.model_name}{" "}
+                                        {row.selected && (
+                                          <span className="ms-1 inline-flex items-center rounded-full bg-epm-tint px-1.5 py-0.5 text-[10px] font-semibold text-epm-deep">
+                                            activo
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-end">
+                                        {formatDec3(row.roc_auc)}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-end">
+                                        {formatDec3(row.pr_auc)}
+                                      </td>
+                                      <td className="py-1.5 ps-2 text-end">
+                                        {formatDec3(row.brier_score)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
                         {paymentModel.top_features && paymentModel.top_features.length > 0 && (
                           <div className="space-y-2.5 pt-2 border-t border-border-epm">
                             <p className="text-xs font-semibold text-ink">
@@ -466,13 +519,21 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                               type="button"
                               aria-pressed={pressed}
                               onClick={() => setSelectedCategory(cat.id)}
-                              className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
+                              className={`relative rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
                                 pressed
-                                  ? "bg-epm-deep text-white border-epm-deep"
+                                  ? "text-white border-transparent"
                                   : "bg-canvas text-ink-muted border-border-epm hover:text-ink hover:bg-subtle"
                               }`}
                             >
-                              {cat.label}
+                              {pressed && (
+                                <m.span
+                                  layoutId="epm-audit-filter-pill"
+                                  transition={SPRING_SNAPPY}
+                                  aria-hidden="true"
+                                  className="absolute inset-0 rounded-full bg-epm-deep"
+                                />
+                              )}
+                              <span className="relative z-10">{cat.label}</span>
                             </button>
                           );
                         })}
@@ -501,6 +562,12 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                               : item.p_value < 0.001
                                 ? "p < 0,001"
                                 : `p = ${formatDec3(item.p_value)}`;
+                          const qLabel =
+                            item.q_value === null || item.q_value === undefined
+                              ? null
+                              : item.q_value < 0.001
+                                ? "q < 0,001"
+                                : `q = ${formatDec3(item.q_value)}`;
 
                           return (
                             <article
@@ -549,7 +616,10 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                                 </div>
 
                                 <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
-                                  <span>{pLabel}</span>
+                                  <span>
+                                    {pLabel}
+                                    {qLabel ? ` · ${qLabel} (BH-FDR)` : ""}
+                                  </span>
                                   <span>n = {formatInt(item.sample_size)} hogares</span>
                                 </div>
                               </div>
@@ -564,7 +634,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
             },
             {
               id: "sensibilidad",
-              label: "Sensibilidad ICE y Silhouette",
+              label: "Sensibilidad y Silhouette",
               content: (
                 <div className="grid lg:grid-cols-12 gap-5 items-stretch">
                   <section className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface shadow-[var(--shadow-card)] overflow-hidden flex flex-col justify-between">
@@ -741,7 +811,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
             },
             {
               id: "supuestos",
-              label: "Supuestos Activos",
+              label: "Supuestos",
               badge: String(status.assumptions.length),
               content: (
                 <section className="rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">

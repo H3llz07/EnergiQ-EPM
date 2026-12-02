@@ -2,8 +2,9 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
 
-  --color-canvas: #F7F9F8;
+  --color-canvas: #F6F8F6;
   --color-surface: #FFFFFF;
   --color-subtle: #EFF4F1;
   --color-border-epm: #DCE4E0;
@@ -11,6 +12,7 @@
   --color-epm-primary: #007934;
   --color-epm-brand: #008F4C;
   --color-epm-deep: #1F5E43;
+  --color-epm-anchor: #123727;
   --color-epm-mid: #2E7D5F;
   --color-epm-tint: #E9F5EE;
 
@@ -31,13 +33,14 @@
 }
 
 :root {
-  --bg-canvas: #F7F9F8;
+  --bg-canvas: #F6F8F6;
   --bg-surface: #FFFFFF;
   --bg-subtle: #EFF4F1;
   --border-default: #DCE4E0;
   --epm-primary: #007934;
   --epm-brand: #008F4C;
   --epm-deep: #1F5E43;
+  --epm-anchor: #123727;
   --epm-mid: #2E7D5F;
   --accent-peak: #E5B82E;
   --text-primary: #14201A;
@@ -56,13 +59,6 @@
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    scroll-behavior: smooth;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
   }
 
   body {
@@ -172,55 +168,6 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-dialog.epm-drawer {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  overflow: visible;
-  opacity: 0;
-  transition-property: opacity, display, overlay;
-  transition-duration: 200ms;
-  transition-timing-function: var(--ease-drawer);
-  transition-behavior: allow-discrete;
-}
-
-dialog.epm-drawer[open] {
-  opacity: 1;
-}
-
-@starting-style {
-  dialog.epm-drawer[open] {
-    opacity: 0;
-  }
-}
-
-dialog.epm-drawer::backdrop {
-  background: rgba(20, 32, 26, 0);
-  backdrop-filter: blur(0px);
-  transition-property: background-color, backdrop-filter, display, overlay;
-  transition-duration: 200ms;
-  transition-timing-function: ease-out;
-  transition-behavior: allow-discrete;
-}
-
-dialog.epm-drawer[open]::backdrop {
-  background: rgba(20, 32, 26, 0.35);
-  backdrop-filter: blur(1px);
-}
-
-@starting-style {
-  dialog.epm-drawer[open]::backdrop {
-    background: rgba(20, 32, 26, 0);
-    backdrop-filter: blur(0px);
-  }
-}
-
 dialog.epm-modal {
   margin: auto;
   padding: 0;
@@ -282,158 +229,25 @@ dialog.epm-modal[open]::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  dialog.epm-modal,
-  dialog.epm-drawer {
+  dialog.epm-modal {
     transition-duration: 90ms;
   }
 }
 
-/* Same-document SPA View Transitions (React Router v8 viewTransition) */
-.epm-vt-sidebar {
-  view-transition-name: epm-sidebar;
+/* Editorial Institucional EPM surfaces */
+.font-editorial {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
-.epm-vt-topbar {
-  view-transition-name: epm-topbar;
+.epm-anchor-card {
+  background: linear-gradient(155deg, #164330 0%, #123727 58%, #0d2a1e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), var(--shadow-elevated);
 }
 
-@keyframes epmVtFadeOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes epmVtFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  ::view-transition-old(root) {
-    animation: epmVtFadeOut 160ms var(--ease-out-smooth) both;
-  }
-  ::view-transition-new(root) {
-    animation: epmVtFadeIn 220ms var(--ease-out-smooth) both;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
-
-/* Energy Grid Boot HUD (~1.5s tactical intro, GPU-composited, WCAG 2.3.1 safe) */
-@keyframes hudWaveDraw {
-  from {
-    stroke-dashoffset: 420;
-    opacity: 0.35;
-  }
-  to {
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-}
-
-@keyframes hudProgressFill {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-@keyframes hudFadeLine {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.hud-boot-overlay {
-  background: radial-gradient(circle at 50% 35%, #12291f 0%, #0b1511 68%, #070e0b 100%);
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 420ms var(--ease-out-smooth), opacity 360ms ease-out;
-}
-
-.hud-boot-overlay[data-exiting="true"] {
-  clip-path: inset(0 0 100% 0);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.hud-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(0, 143, 76, 0.12) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 143, 76, 0.12) 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .hud-wave-trace {
-    stroke-dasharray: 420;
-    stroke-dashoffset: 420;
-    animation: hudWaveDraw 850ms var(--ease-out-smooth) 120ms forwards;
-  }
-
-  .hud-progress-bar {
-    transform-origin: left center;
-    transform: scaleX(0);
-    animation: hudProgressFill 980ms var(--ease-out-smooth) 80ms forwards;
-  }
-
-  .hud-line-1 {
-    animation: hudFadeLine 260ms var(--ease-out-smooth) 120ms both;
-  }
-  .hud-line-2 {
-    animation: hudFadeLine 260ms var(--ease-out-smooth) 340ms both;
-  }
-  .hud-line-3 {
-    animation: hudFadeLine 260ms var(--ease-out-smooth) 560ms both;
-  }
-}
-
-/* Subtle GPU-composited view & stagger entrances */
-@keyframes heroFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .hero-stagger-1,
-  .view-enter {
-    animation: heroFadeUp 260ms var(--ease-out-smooth) both;
-  }
-  .hero-stagger-2 {
-    animation: heroFadeUp 280ms var(--ease-out-smooth) 70ms both;
-  }
-  .hero-stagger-3 {
-    animation: heroFadeUp 300ms var(--ease-out-smooth) 140ms both;
-  }
+.epm-table-clean th,
+.epm-table-clean td {
+  border-inline: 0;
 }
 
 /* Accessible tabbed sections (underline indicator via border, WCAG 1.4.1 compliant) */

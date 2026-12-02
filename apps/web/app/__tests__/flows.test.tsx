@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider, useRouteError } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnergyGridIntro } from "~/components/EnergyGridIntro";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
+import { MotionProviders } from "~/components/MotionProviders";
 import { SectionTabs } from "~/components/SectionTabs";
 import { AppStateProvider } from "~/context/AppStateContext";
 import {
@@ -521,24 +522,140 @@ describe("EnergiQ Frontend Critical Flows", () => {
     const originalMatchMedia = window.matchMedia;
 
     // 1. Reduced motion -> omitted immediately even on replay
-    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
-    const { rerender } = render(<EnergyGridIntro replayTick={1} />);
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    const { rerender } = render(
+      <MotionProviders>
+        <EnergyGridIntro replayTick={1} />
+      </MotionProviders>,
+    );
     expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
 
     // 2. Motion allowed + replay -> renders HUD and closes on Saltar click
-    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
-    rerender(<EnergyGridIntro replayTick={2} />);
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    rerender(
+      <MotionProviders>
+        <EnergyGridIntro replayTick={2} />
+      </MotionProviders>,
+    );
     expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Saltar/i }));
-    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+    });
 
     // 3. Replay again -> closes on Escape key
-    rerender(<EnergyGridIntro replayTick={3} />);
+    rerender(
+      <MotionProviders>
+        <EnergyGridIntro replayTick={3} />
+      </MotionProviders>,
+    );
     expect(screen.getByRole("dialog", { name: /Secuencia de inicio/i })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /Secuencia de inicio/i })).not.toBeInTheDocument();
+    });
 
     window.matchMedia = originalMatchMedia;
+  });
+
+  it("WorkspaceLayout bridges AppShell without duplicate sidebars and Modo Hogar uses default_household_id", async () => {
+    const user = userEvent.setup();
+    const { default: WorkspaceLayout } = await import("~/routes/workspace-layout");
+    const status = {
+      ...mockDataStatus(),
+      dataset_mode: "epm_real" as const,
+      default_household_id: "H15",
+      payment_model: {
+        supervised_model_used: true,
+        model_name: "HistGradientBoostingClassifier",
+        model_mode: "panel_oof_groupkfold",
+        cv_folds: 5,
+        positive_rate: 0.41,
+        roc_auc: 0.84,
+        pr_auc: 0.78,
+        brier_score: 0.16,
+        top_features: [{ feature: "bill_ratio", label: "Relación factura", importance: 0.45 }],
+        model_benchmark: [
+          {
+            model_name: "HistGradientBoostingClassifier",
+            roc_auc: 0.84,
+            pr_auc: 0.78,
+            brier_score: 0.16,
+            selected: true,
+          },
+          {
+            model_name: "LogisticRegression",
+            roc_auc: 0.79,
+            pr_auc: 0.72,
+            brier_score: 0.19,
+            selected: false,
+          },
+        ],
+      },
+      correlations: [
+        {
+          key: "mora_vs_peak",
+          category: "mora_riesgo",
+          var_x: "peak_share",
+          var_x_label: "Consumo en punta (%)",
+          var_y: "delinquency_probability",
+          var_y_label: "Probabilidad de mora",
+          method: "spearman",
+          coefficient: 0.48,
+          p_value: 0.012,
+          q_value: 0.024,
+          strength: "moderada",
+          direction: "positiva",
+          sample_size: 22,
+          headline: "Concentración en punta acompaña mayor mora",
+          interpretation: "Evidencia positiva.",
+        },
+      ],
+    };
+
+    const router = createMemoryRouter(
+      [
+        {
+          element: <WorkspaceLayout />,
+          children: [
+            {
+              path: "/epm/auditoria",
+              element: <EpmAuditoriaRoute loaderData={status} params={{}} matches={[] as never} />,
+            },
+            {
+              path: "/hogar/:id",
+              element: <div>Ficha destino H15</div>,
+            },
+          ],
+        },
+      ],
+      { initialEntries: ["/epm/auditoria"] },
+    );
+
+    render(
+      <MotionProviders>
+        <AppStateProvider initialDataStatus={status}>
+          <RouterProvider router={router} />
+        </AppStateProvider>
+      </MotionProviders>,
+    );
+
+    // Only 1 <main id="main-content"> and 1 Modo Hogar switcher (zero double shell)
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.getByText(/Benchmark comparativo de modelos/i)).toBeInTheDocument();
+    expect(screen.getByText(/q = 0,024/i)).toBeInTheDocument();
+
+    // Clicking Modo Hogar navigates to /hogar/H15 (never hardcoded HH_0001)
+    await user.click(screen.getByRole("button", { name: /Modo Hogar/i }));
+    expect(await screen.findByText("Ficha destino H15")).toBeInTheDocument();
   });
 });

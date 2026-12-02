@@ -42,7 +42,9 @@ export function AppStateProvider({
     initialDataStatus ?? null,
   );
   const [dataStatusError, setDataStatusError] = useState<string | null>(initialDataStatusError);
-  const [lastHouseholdId, setLastHouseholdId] = useState<string>("HH_0001");
+  const [lastHouseholdId, setLastHouseholdId] = useState<string>(
+    initialDataStatus?.default_household_id ?? "",
+  );
   const [lastEpmRoute, setLastEpmRoute] = useState<string>("/epm");
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [introReplayTick, setIntroReplayTick] = useState<number>(0);
@@ -50,6 +52,12 @@ export function AppStateProvider({
   const replayIntro = useCallback(() => {
     setIntroReplayTick((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (dataStatus?.default_household_id && !lastHouseholdId) {
+      setLastHouseholdId(dataStatus.default_household_id);
+    }
+  }, [dataStatus?.default_household_id, lastHouseholdId]);
 
   useEffect(() => {
     if (initialDataStatus !== undefined) {
