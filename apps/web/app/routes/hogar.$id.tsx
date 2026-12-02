@@ -289,7 +289,9 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
               id: "curva",
               label: "Curva y Anomalías 24h",
               badge:
-                household.anomalies.length > 0 ? String(household.anomalies.length) : undefined,
+                (household.anomaly_total_count ?? household.anomalies.length) > 0
+                  ? String(household.anomaly_total_count ?? household.anomalies.length)
+                  : undefined,
               printTitle: "Curva horaria 24h y anomalías",
               content: <HourlyCurveChart household={household} />,
             },

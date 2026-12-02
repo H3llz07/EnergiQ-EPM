@@ -58,7 +58,10 @@ export function HourlyCurveTooltip({
   const hasAnomaly = pt.anomalyKw !== null && pt.anomalyKw !== undefined;
 
   return (
-    <div style={CHART_TOOLTIP_STYLE} className="space-y-1.5 text-xs">
+    <div
+      style={CHART_TOOLTIP_STYLE}
+      className="space-y-1.5 rounded-[10px] border border-border-epm px-3.5 py-2.5 text-xs shadow-[var(--shadow-card)]"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="font-bold text-ink tabular-nums">{pt.label}</span>
         {hasAnomaly && (
