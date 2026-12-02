@@ -34,6 +34,8 @@ def test_notebook_structure_eight_phases_and_clean_git_state() -> None:
     assert "data" in all_code and "epm" in all_code
     assert "isotónica" not in markdown_text.lower()
     assert all_code.count("load_raw_tables(") == 1
+    assert "billing_df.select(bill_cols).head(" not in all_code
+    assert "billing_df.head(" not in all_code
 
 
 def test_notebook_strict_epm_mode_fails_without_allow_demo(
