@@ -641,7 +641,7 @@ describe("EnergiQ Frontend Critical Flows", () => {
       { initialEntries: ["/epm/auditoria"] },
     );
 
-    render(
+    const { container } = render(
       <MotionProviders>
         <AppStateProvider initialDataStatus={status}>
           <RouterProvider router={router} />
@@ -649,13 +649,46 @@ describe("EnergiQ Frontend Critical Flows", () => {
       </MotionProviders>,
     );
 
-    // Only 1 <main id="main-content"> and 1 Modo Hogar switcher (zero double shell)
+    // Only 1 <aside>, 1 <header>, and 1 <main id="main-content"> (zero double shell)
+    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    expect(container.querySelectorAll("header")).toHaveLength(1);
     expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Auditoría Metodológica");
     expect(screen.getByText(/Benchmark comparativo de modelos/i)).toBeInTheDocument();
     expect(screen.getByText(/q = 0,024/i)).toBeInTheDocument();
 
     // Clicking Modo Hogar navigates to /hogar/H15 (never hardcoded HH_0001)
     await user.click(screen.getByRole("button", { name: /Modo Hogar/i }));
     expect(await screen.findByText("Ficha destino H15")).toBeInTheDocument();
+  });
+
+  it("components and context never import from ~/routes/ (prevents Vite route-module context split)", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const roots = [
+      path.resolve(process.cwd(), "app/components"),
+      path.resolve(process.cwd(), "app/context"),
+    ];
+    const collectFiles = (dir: string): string[] => {
+      if (!fs.existsSync(dir)) return [];
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectFiles(full));
+        else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+      }
+      return out;
+    };
+
+    const violations: string[] = [];
+    for (const rootDir of roots) {
+      for (const file of collectFiles(rootDir)) {
+        const content = fs.readFileSync(file, "utf-8");
+        if (/from\s+["']~\/routes\//.test(content)) {
+          violations.push(path.relative(process.cwd(), file));
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });
