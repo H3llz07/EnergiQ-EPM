@@ -1,4 +1,4 @@
-"""2-layer end-use decomposition: exact 24h Layer 1 blocks, 5 NILM signals, and coherence."""
+"""2-layer end-use decomposition: pure measured 24h Layer 1 blocks, 5 normalized Layer 2 signals."""
 
 import json
 from typing import Any
@@ -10,7 +10,7 @@ from energiq.config import EndUseProxiesConfig
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
 DAY_HOURS = (6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
 PEAK_HOURS = (18, 19, 20)
-DEFAULT_TARIFF_COP = 890.0
+DEFAULT_TARIFF_COP = 770.0
 
 
 def _build_layer2_json(
@@ -53,7 +53,7 @@ def _build_layer2_json(
         "solar_exportacion": solar_share * 100.0,
     }
 
-    layer2: list[dict[str, Any]] = []
+    raw_items: list[dict[str, Any]] = []
     for cat in proxies.categories:
         if cat.driver_block == "solar_exportacion" and solar_share <= 0.005:
             low, high = 0, 0
@@ -74,17 +74,41 @@ def _build_layer2_json(
             high = int(round(min(88, max(low + 4, cat.max_pct + center_shift * span * 0.55))))
             status = "detectada" if driver_val >= 30.0 else "moderada"
 
-        cop_min = int(round(bill_cop * (min(low, high) / 100.0), -2)) if bill_cop > 0 else 0
-        cop_max = int(round(bill_cop * (max(low, high) / 100.0), -2)) if bill_cop > 0 else 0
-        layer2.append(
+        raw_items.append(
             {
                 "key": cat.key,
                 "label": cat.label,
-                "min_pct": min(low, high),
-                "max_pct": max(low, high),
+                "low": min(low, high),
+                "high": max(low, high),
+                "status": status,
+            }
+        )
+
+    # Normalize active proxy ranges so midpoints sum cleanly around 100%
+    active_indices = [idx for idx, item in enumerate(raw_items) if item["high"] > 0]
+    mid_sum = sum(0.5 * (raw_items[idx]["low"] + raw_items[idx]["high"]) for idx in active_indices)
+    scale = (100.0 / mid_sum) if mid_sum > 0.0 else 1.0
+
+    layer2: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_items):
+        if idx in active_indices:
+            low_n = max(1, min(90, int(round(item["low"] * scale))))
+            high_n = max(low_n + 4, min(95, int(round(item["high"] * scale))))
+            low_n = min(low_n, high_n)
+        else:
+            low_n, high_n = 0, 0
+
+        cop_min = int(round(bill_cop * (low_n / 100.0), -2)) if bill_cop > 0 else 0
+        cop_max = int(round(bill_cop * (high_n / 100.0), -2)) if bill_cop > 0 else 0
+        layer2.append(
+            {
+                "key": item["key"],
+                "label": item["label"],
+                "min_pct": low_n,
+                "max_pct": high_n,
                 "estimated_cop_min": max(0, cop_min),
                 "estimated_cop_max": max(0, cop_max),
-                "signal_status": status,
+                "signal_status": item["status"],
                 "is_orientative_proxy": True,
             }
         )
@@ -98,10 +122,9 @@ def estimate_end_uses_two_layers(
     peak_hours: tuple[int, ...] = PEAK_HOURS,
     tariff_cop_per_kwh: float = DEFAULT_TARIFF_COP,
 ) -> pl.DataFrame:
-    """Compute exact 24h Layer 1 blocks (100% sum), 5 Layer 2 signals, and coherence."""
+    """Compute pure measured 24h Layer 1 blocks (100% sum), 5 Layer 2 signals, and coherence."""
     peak_set = set(peak_hours)
     night_set = set(NIGHT_HOURS)
-    # Include all remaining active/evening hours (including 21..23) so zero hours are dropped
     evening_hours = sorted(peak_set | ({21, 22, 23} - night_set))
     day_hours = sorted(set(range(24)) - night_set - set(evening_hours))
 
@@ -120,29 +143,46 @@ def estimate_end_uses_two_layers(
         if c in features_df.columns
     ]
 
-    # Classify every hour 0..23 into one of 3 exhaustive blocks (night, day, evening_peak)
-    block_profiles = hourly_profiles.with_columns(
-        pl.when(pl.col("hour").is_in(list(night_set)))
-        .then(pl.lit("night"))
-        .when(pl.col("hour").is_in(day_hours))
-        .then(pl.lit("day"))
-        .otherwise(pl.lit("evening"))
-        .alias("_block")
+    has_is_anomaly = "is_anomaly" in hourly_profiles.columns
+    anom_col = pl.col("is_anomaly").fill_null(False) if has_is_anomaly else pl.lit(False)
+
+    # Classify every hour 0..23 into 3 exhaustive blocks and measure excess in anomalous hours
+    block_profiles = (
+        hourly_profiles.with_columns(
+            pl.when(pl.col("hour").is_in(list(night_set)))
+            .then(pl.lit("night"))
+            .when(pl.col("hour").is_in(day_hours))
+            .then(pl.lit("day"))
+            .otherwise(pl.lit("evening"))
+            .alias("_block"),
+            anom_col.alias("_is_anom"),
+        )
+        .with_columns(
+            pl.col("household_kwh").median().over(["household_id", "_block"]).alias("_block_med")
+        )
+        .with_columns(
+            pl.when(pl.col("_is_anom") & (pl.col("household_kwh") > pl.col("_block_med")))
+            .then(pl.col("household_kwh") - pl.col("_block_med"))
+            .otherwise(0.0)
+            .alias("_anom_excess_h")
+        )
+        .with_columns(
+            (pl.col("household_kwh") - pl.col("_anom_excess_h"))
+            .clip(lower_bound=0.0)
+            .alias("_reg_h")
+        )
     )
 
     block_sums = block_profiles.group_by("household_id").agg(
         pl.col("household_kwh").sum().alias("_total_24h"),
-        pl.col("household_kwh")
+        pl.col("_anom_excess_h").sum().alias("_spike_24h"),
+        pl.col("_reg_h")
         .filter(pl.col("_block") == "night")
         .mean()
         .fill_null(0.0)
         .alias("_night_avg"),
-        pl.col("household_kwh")
-        .filter(pl.col("_block") == "day")
-        .sum()
-        .fill_null(0.0)
-        .alias("_day_sum"),
-        pl.col("household_kwh")
+        pl.col("_reg_h").filter(pl.col("_block") == "day").sum().fill_null(0.0).alias("_day_sum"),
+        pl.col("_reg_h")
         .filter(pl.col("_block") == "evening")
         .sum()
         .fill_null(0.0)
@@ -195,28 +235,24 @@ def estimate_end_uses_two_layers(
         if col not in base.columns:
             base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias(col))
 
-    # Vectorized exact Layer 1 block decomposition (100% of 24h energy, zero artificial 4% floor)
+    # Pure measured Layer 1 partition (100% of measured 24h energy, zero synthetic _anom_w)
     computed = (
         base.with_columns(
             pl.col("_total_24h").fill_null(0.0).alias("_tot"),
+            pl.col("_spike_24h").fill_null(0.0).alias("_spike"),
+        )
+        .with_columns(
+            (pl.col("_tot") - pl.col("_spike")).clip(lower_bound=0.0).alias("_reg_tot"),
+            pl.when(pl.col("_tot") > 1e-9)
+            .then((pl.col("_spike") / pl.col("_tot")).clip(0.0, 1.0))
+            .otherwise(0.0)
+            .alias("_spike_share"),
+        )
+        .with_columns(
             pl.min_horizontal(
-                pl.col("_total_24h").fill_null(0.0) * 0.65,
+                pl.col("_reg_tot") * 0.65,
                 pl.col("_night_avg").fill_null(0.0) * 24.0,
             ).alias("_base_24h"),
-            pl.when(pl.col("reactive_intensity").is_not_null())
-            .then(
-                (
-                    pl.col("reactive_intensity").clip(0.0, 1.0) * 0.12
-                    + (pl.col("anomaly_rate").fill_null(0.0) * 2.5).clip(0.0, 0.10)
-                ).clip(0.0, 0.22)
-            )
-            .otherwise(
-                (
-                    pl.col("anomaly_rate").fill_null(0.0) * 3.0
-                    + (pl.col("short_spike_intensity").fill_null(0.0) - 0.15).clip(0.0, 1.0) * 0.12
-                ).clip(0.0, 0.20)
-            )
-            .alias("_anom_w"),
         )
         .with_columns(
             (pl.col("_day_sum").fill_null(0.0) - (pl.col("_base_24h") * n_day / 24.0))
@@ -233,27 +269,35 @@ def estimate_end_uses_two_layers(
             pl.when((pl.col("coverage_status") != "sufficient") | (pl.col("_tot") <= 1e-9))
             .then(0.0)
             .when(pl.col("_raw_sum") <= 1e-9)
-            .then(34.0)
+            .then(34.0 * (1.0 - pl.col("_spike_share")))
             .otherwise(
-                ((pl.col("_base_24h") / pl.col("_raw_sum")) * (1.0 - pl.col("_anom_w")) * 100.0)
+                (
+                    (pl.col("_base_24h") / pl.col("_raw_sum"))
+                    * (1.0 - pl.col("_spike_share"))
+                    * 100.0
+                )
             )
             .round(2)
             .alias("carga_base_pct"),
             pl.when((pl.col("coverage_status") != "sufficient") | (pl.col("_tot") <= 1e-9))
             .then(0.0)
             .when(pl.col("_raw_sum") <= 1e-9)
-            .then(33.0)
+            .then(33.0 * (1.0 - pl.col("_spike_share")))
             .otherwise(
-                ((pl.col("_day_exc") / pl.col("_raw_sum")) * (1.0 - pl.col("_anom_w")) * 100.0)
+                ((pl.col("_day_exc") / pl.col("_raw_sum")) * (1.0 - pl.col("_spike_share")) * 100.0)
             )
             .round(2)
             .alias("bloque_diurno_pct"),
             pl.when((pl.col("coverage_status") != "sufficient") | (pl.col("_tot") <= 1e-9))
             .then(0.0)
             .when(pl.col("_raw_sum") <= 1e-9)
-            .then(33.0)
+            .then(33.0 * (1.0 - pl.col("_spike_share")))
             .otherwise(
-                ((pl.col("_peak_exc") / pl.col("_raw_sum")) * (1.0 - pl.col("_anom_w")) * 100.0)
+                (
+                    (pl.col("_peak_exc") / pl.col("_raw_sum"))
+                    * (1.0 - pl.col("_spike_share"))
+                    * 100.0
+                )
             )
             .round(2)
             .alias("pico_nocturno_pct"),
@@ -262,8 +306,7 @@ def estimate_end_uses_two_layers(
             pl.when(
                 (pl.col("coverage_status") == "sufficient")
                 & (pl.col("_tot") > 1e-9)
-                & (pl.col("_raw_sum") > 1e-9)
-                & (pl.col("_anom_w") <= 1e-9)
+                & (pl.col("_spike_share") <= 1e-9)
             )
             .then(
                 (100.0 - (pl.col("carga_base_pct") + pl.col("bloque_diurno_pct"))).clip(0.0, 100.0)
@@ -274,8 +317,7 @@ def estimate_end_uses_two_layers(
             pl.when(
                 (pl.col("coverage_status") != "sufficient")
                 | (pl.col("_tot") <= 1e-9)
-                | (pl.col("_raw_sum") <= 1e-9)
-                | (pl.col("_anom_w") <= 1e-9)
+                | (pl.col("_spike_share") <= 1e-9)
             )
             .then(0.0)
             .otherwise(
@@ -297,7 +339,6 @@ def estimate_end_uses_two_layers(
         )
     )
 
-    # Serialize Layer 2 JSON per household using vectorized columns already computed
     layer2_col: list[str] = []
     for row in computed.select(
         "coverage_status",

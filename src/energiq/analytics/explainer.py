@@ -31,8 +31,20 @@ def build_household_explanation(
         float(household.get("delinquency_probability") or (risk_score / 100.0)) * 100.0, 1
     )
     raw_drivers = household.get("risk_drivers_json")
-    drivers = json.loads(raw_drivers) if isinstance(raw_drivers, str) and raw_drivers else []
-    main_driver = str(drivers[0]) if drivers else "comportamiento horario del medidor"
+    drivers_parsed = json.loads(raw_drivers) if isinstance(raw_drivers, str) and raw_drivers else []
+    driver_labels: list[str] = []
+    if isinstance(drivers_parsed, list):
+        for item in drivers_parsed:
+            if isinstance(item, dict):
+                if item.get("direction") == "increases_risk" and item.get("label"):
+                    driver_labels.append(str(item["label"]))
+            elif item is not None:
+                driver_labels.append(str(item))
+        if not driver_labels:
+            for item in drivers_parsed:
+                if isinstance(item, dict) and item.get("label"):
+                    driver_labels.append(str(item["label"]))
+    main_driver = driver_labels[0] if driver_labels else "comportamiento horario del medidor"
 
     current_bill = round(float(household.get("current_bill_cop") or 0.0), 0)
     bill_inc = round(float(household.get("projected_bill_increase_cop") or 0.0), 0)

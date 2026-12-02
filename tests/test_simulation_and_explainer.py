@@ -124,3 +124,168 @@ def test_simulate_household_actions_and_deterministic_explainer():
         assert exp["question_key"] == qk
         assert len(exp["explanation"]) > 20
         assert exp["key_numbers"]["ice_score"] == 64.5
+
+
+def test_simulate_el_nino_monotonicity_and_deterministic_ci90():
+    cfg = EnergiQConfig.load(Path("configs"))
+    df, hourly = _mock_portfolio_for_el_nino()
+    df = df.with_columns(
+        pl.Series("peak_share", [0.35 if i <= 25 else 0.18 for i in range(1, 101)]),
+        pl.Series("subsidy_share", [0.22 if i <= 25 else 0.05 for i in range(1, 101)]),
+        pl.Series("delinquency_probability", [0.62 if i <= 25 else 0.15 for i in range(1, 101)]),
+    )
+    payment_model = {
+        "supervised_model_used": True,
+        "model_family": "monotonic_logistic",
+        "feature_names": [
+            "peak_share",
+            "_bill_ratio",
+            "_subsidy_share",
+            "_bill_trend",
+            "_prior_overdue_norm",
+        ],
+        "bill_scale": 300_000.0,
+        "fold_calibrators": [
+            {
+                "scaler_mean": [0.22, 0.8, 0.1, 0.0, 0.2],
+                "scaler_scale": [0.1, 0.3, 0.1, 0.2, 0.3],
+                "coef": [0.35, 0.45, 0.15, 0.30, 0.85],
+                "intercept": -0.2,
+                "calibrator_a": -1.2,
+                "calibrator_b": 0.0,
+            }
+        ],
+    }
+
+    # Deterministic CI 90%
+    r1 = simulate_el_nino(df, hourly, {"preset": "base"}, cfg.el_nino, payment_model=payment_model)
+    r2 = simulate_el_nino(df, hourly, {"preset": "base"}, cfg.el_nino, payment_model=payment_model)
+    assert r1["avoided_peak_mw_ci90"] == r2["avoided_peak_mw_ci90"]
+    assert r1["saved_gwh_ci90"] == r2["saved_gwh_ci90"]
+    assert (
+        r1["avoided_peak_mw_ci90"]["lower"]
+        <= r1["cohort_avoided_peak_mw"]
+        <= r1["avoided_peak_mw_ci90"]["upper"]
+    )
+    assert r1["saved_gwh_ci90"]["lower"] <= r1["cohort_saved_gwh"] <= r1["saved_gwh_ci90"]["upper"]
+    assert r1["protected_households_from_mora"] > 0
+
+    # Zero adoption gives zero CI90 and zero protected households
+    r_zero = simulate_el_nino(
+        df,
+        hourly,
+        {
+            "preset": "personalizado",
+            "adoption_rate": 0.0,
+            "peak_shift_pct": 0.25,
+            "tariff_increase_pct": 0.15,
+        },
+        cfg.el_nino,
+        payment_model=payment_model,
+    )
+    assert r_zero["avoided_peak_mw_ci90"] == {"lower": 0.0, "upper": 0.0}
+    assert r_zero["saved_gwh_ci90"] == {"lower": 0.0, "upper": 0.0}
+    assert r_zero["protected_households_from_mora"] == 0
+
+    # Strict tariff monotonicity: higher tariff never decreases projected_high_risk_households
+    risk_counts = [
+        simulate_el_nino(
+            df,
+            hourly,
+            {
+                "preset": "personalizado",
+                "adoption_rate": 0.30,
+                "peak_shift_pct": 0.22,
+                "tariff_increase_pct": t,
+            },
+            cfg.el_nino,
+            payment_model=payment_model,
+        )["projected_high_risk_households"]
+        for t in (0.0, 0.10, 0.20, 0.35)
+    ]
+    assert risk_counts == sorted(risk_counts)
+
+    # Strict relief monotonicity: higher shift never decreases protected_households_from_mora
+    prot_counts = [
+        simulate_el_nino(
+            df,
+            hourly,
+            {
+                "preset": "personalizado",
+                "adoption_rate": 0.30,
+                "peak_shift_pct": ps,
+                "tariff_increase_pct": 0.15,
+            },
+            cfg.el_nino,
+            payment_model=payment_model,
+        )["protected_households_from_mora"]
+        for ps in (0.0, 0.10, 0.22, 0.38)
+    ]
+    assert prot_counts == sorted(prot_counts)
+    assert prot_counts[-1] > 0
+
+
+def test_simulate_household_actions_monotonic_and_signed_explainer():
+    import json
+
+    household = {
+        "household_id": "H15",
+        "ice_score": 48.0,
+        "segment_label": "Consumo irregular",
+        "monthly_kwh": 97.0,
+        "peak_kw": 0.35,
+        "curva_punta": 45.0,
+        "estabilidad": 50.0,
+        "carga_base": 52.0,
+        "tariff_risk_score": 82.0,
+        "tariff_risk_level": "alto",
+        "delinquency_probability": 0.85,
+        "current_bill_cop": 71408.73,
+        "projected_bill_increase_cop": 10711.31,
+        "risk_drivers_json": json.dumps(
+            [
+                {
+                    "feature": "_prior_overdue_norm",
+                    "label": "Historial de atraso en periodo previo",
+                    "contribution": 0.42,
+                    "direction": "increases_risk",
+                },
+                {
+                    "feature": "load_factor",
+                    "label": "Uniformidad del perfil horario",
+                    "contribution": -0.08,
+                    "direction": "reduces_risk",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+    }
+    recs = [
+        {
+            "offer_id": "PREPAGO",
+            "title": "Energía prepago",
+            "saving_kwh_month": 7.27,
+            "saving_cop_month": 5351.8,
+            "peak_reduction_kw": 0.028,
+        },
+        {
+            "offer_id": "EPM_A_TU_PUERTA",
+            "title": "EPM a tu puerta",
+            "saving_kwh_month": 8.73,
+            "saving_cop_month": 6426.5,
+            "peak_reduction_kw": 0.035,
+        },
+    ]
+
+    sim_one = simulate_household_actions(household, recs, ["PREPAGO"])
+    sim_two = simulate_household_actions(household, recs, ["PREPAGO", "EPM_A_TU_PUERTA"])
+    assert sim_two["saving_cop_month"] >= sim_one["saving_cop_month"]
+    assert (
+        sim_two["projected_delinquency_probability"] <= sim_one["projected_delinquency_probability"]
+    )
+
+    exp = build_household_explanation(
+        household, recs, question_key="tariff_shock", selected_offer_ids=["PREPAGO"]
+    )
+    assert "historial de atraso en periodo previo" in exp["explanation"].lower()
+    assert "increases_risk" not in exp["explanation"]

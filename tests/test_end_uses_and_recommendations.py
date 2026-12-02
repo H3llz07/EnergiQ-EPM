@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -149,7 +150,155 @@ def test_supervised_tariff_risk_calibration_and_human_drivers():
     assert 0.0 <= rows["HH_0001"]["delinquency_probability"] <= 1.0
     assert rows["HH_0001"]["delinquency_probability"] > rows["HH_0002"]["delinquency_probability"]
     drivers = json.loads(rows["HH_0001"]["risk_drivers_json"])
-    assert 1 <= len(drivers) <= 3
+    assert 1 <= len(drivers) <= 4
+    assert isinstance(drivers[0], dict)
+    assert {"feature", "label", "contribution", "direction"}.issubset(drivers[0].keys())
+
+
+def test_panel_groupkfold_benchmark_zero_pickle_and_signed_attributions():
+    from datetime import datetime, timedelta
+
+    from energiq.analytics.tariff_risk import (
+        HIGH_RISK_THRESHOLD_PROB,
+        evaluate_supervised_tariff_risk,
+        predict_calibrated_probability,
+    )
+
+    assert HIGH_RISK_THRESHOLD_PROB == 0.55
+
+    n_hh = 24
+    base_dt = datetime(2026, 4, 1, 0, 0, 0)
+    ami_rows = []
+    hh_rows = []
+    billing_rows = []
+
+    for i in range(n_hh):
+        hid = f"HH_{i + 1:04d}"
+        high_risk = i % 2 == 0
+        for h_idx in range(96):
+            ts = base_dt + timedelta(days=h_idx * 1)
+            hr = h_idx % 24
+            kwh = (0.85 if hr in (18, 19, 20) else 0.22) if high_risk else 0.28
+            ami_rows.append({"household_id": hid, "timestamp": ts, "active_kwh": kwh})
+
+        hh_rows.append(
+            {
+                "household_id": hid,
+                "coverage_status": "sufficient",
+                "monthly_kwh": 260.0 if high_risk else 170.0,
+                "peak_share": 0.42 if high_risk else 0.20,
+                "load_factor": 0.36 if high_risk else 0.58,
+                "night_base_ratio": 0.34,
+                "volatility_cv": 0.62 if high_risk else 0.24,
+                "anomaly_rate": 0.03 if high_risk else 0.004,
+            }
+        )
+        for m_idx in range(6):
+            period = f"2026-{4 + m_idx:02d}-15"
+            overdue = (18 + m_idx) if (high_risk and m_idx >= 1) else 0
+            billing_rows.append(
+                {
+                    "household_id": hid,
+                    "billing_period": period,
+                    "bill_amount_cop": (210_000.0 + m_idx * 12_000.0) if high_risk else 135_000.0,
+                    "subsidy_cop": 25_000.0 if high_risk else 5_000.0,
+                    "payment_status": "en_mora" if overdue > 5 else "al_dia",
+                    "days_overdue": overdue,
+                    "is_matured": True,
+                }
+            )
+
+    ami_lf = pl.DataFrame(ami_rows).lazy()
+    hh_df = pl.DataFrame(hh_rows)
+    billing_df = pl.DataFrame(billing_rows)
+
+    res = evaluate_supervised_tariff_risk(
+        billing_df=billing_df,
+        features_df=hh_df,
+        ami_lf=ami_lf,
+        peak_hours=(18, 19, 20),
+    )
+
+    assert res.model_metrics["supervised_model_used"] is True
+    assert res.model_metrics["model_mode"] == "panel_oof_groupkfold"
+    benchmark = res.model_metrics["model_benchmark"]
+    assert len(benchmark) == 2
+    assert sum(1 for item in benchmark if item["selected"]) == 1
+    assert res.model_artifact["model_benchmark"] == benchmark
+    assert res.model_artifact["model_family"] in {"monotonic_logistic", "monotonic_hgb"}
+    assert "subsidy_share" in res.scores.columns
+
+    # Pure JSON roundtrip (zero pickle) and monotonic stress check
+    reloaded_artifact = json.loads(json.dumps(res.model_artifact))
+    feats = reloaded_artifact["feature_names"]
+    base_vec = np.zeros((1, len(feats)), dtype=np.float64)
+    high_vec = base_vec.copy()
+    for col_name in ("_bill_ratio", "_bill_trend", "_prior_overdue_norm", "peak_share"):
+        if col_name in feats:
+            high_vec[0, feats.index(col_name)] = 1.5
+    p_low = float(predict_calibrated_probability(reloaded_artifact, base_vec)[0])
+    p_high = float(predict_calibrated_probability(reloaded_artifact, high_vec)[0])
+    assert p_high >= p_low
+
+    # Signed local attributions
+    score_rows = {r["household_id"]: r for r in res.scores.iter_rows(named=True)}
+    drivers = json.loads(score_rows["HH_0001"]["risk_drivers_json"])
+    assert len(drivers) >= 1
+    assert all(d["direction"] in {"increases_risk", "reduces_risk"} for d in drivers)
+
+
+def test_pure_layer1_no_synthetic_anom_and_normalized_layer2():
+    cfg = EnergiQConfig.load(Path("configs"))
+    hh = _sample_households().with_columns(
+        pl.Series("reactive_intensity", [0.85, 0.15, 0.0]),
+        pl.Series("anomaly_rate", [0.05, 0.0, 0.0]),
+    )
+    hourly = pl.DataFrame(
+        {
+            "household_id": ["HH_0001"] * 24 + ["HH_0002"] * 24 + ["HH_0003"] * 24,
+            "hour": list(range(24)) * 3,
+            "household_kwh": (
+                [0.20] * 6
+                + [0.30] * 12
+                + [0.70, 1.80, 0.70]
+                + [0.25] * 3
+                + [0.40] * 6
+                + [0.50] * 12
+                + [0.60] * 3
+                + [0.45] * 3
+                + [0.0] * 24
+            ),
+            # HH_0001 has real anomaly at 19h; HH_0002 has zero anomalies despite reactive signal
+            "is_anomaly": [h == 19 for h in range(24)] + [False] * 24 + [False] * 24,
+        }
+    )
+
+    eu_df = estimate_end_uses_two_layers(hh, hourly, cfg.end_use_proxies)
+    rows = {r["household_id"]: r for r in eu_df.iter_rows(named=True)}
+
+    # Without anomalous hours, Layer 1 spike/reactive component must be strictly 0.0
+    assert rows["HH_0002"]["componente_reactiva_o_picos_pct"] == 0.0
+    assert (
+        rows["HH_0002"]["carga_base_pct"]
+        + rows["HH_0002"]["bloque_diurno_pct"]
+        + rows["HH_0002"]["pico_nocturno_pct"]
+    ) == pytest.approx(100.0, abs=0.1)
+
+    # With a real anomalous peak hour, spike excess is measured directly and sums to 100.0
+    assert rows["HH_0001"]["componente_reactiva_o_picos_pct"] > 0.0
+    assert (
+        rows["HH_0001"]["carga_base_pct"]
+        + rows["HH_0001"]["bloque_diurno_pct"]
+        + rows["HH_0001"]["pico_nocturno_pct"]
+        + rows["HH_0001"]["componente_reactiva_o_picos_pct"]
+    ) == pytest.approx(100.0, abs=0.1)
+
+    # Layer 2 active category midpoints normalized around 100%
+    layer2 = json.loads(rows["HH_0001"]["end_use_layer2_json"])
+    mid_sum = sum(
+        0.5 * (item["min_pct"] + item["max_pct"]) for item in layer2 if item["max_pct"] > 0
+    )
+    assert 92.0 <= mid_sum <= 108.0
 
 
 def test_five_nilm_signals_coherence_and_max_three_recommendations():

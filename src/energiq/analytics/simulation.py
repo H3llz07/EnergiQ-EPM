@@ -1,16 +1,26 @@
-"""El Niño portfolio simulation and individual household action simulation."""
+"""El Niño portfolio simulation (monotonic + CI 90% bootstrap) and household action simulation."""
 
 from typing import Any
 
 import numpy as np
 import polars as pl
 
-from energiq.analytics.tariff_risk import predict_calibrated_probability
+from energiq.analytics.tariff_risk import (
+    DEFAULT_TARIFF_COP_PER_KWH,
+    HIGH_RISK_THRESHOLD_PROB,
+    HIGH_RISK_THRESHOLD_SCORE,
+    MORA_DAYS_THRESHOLD,
+    predict_calibrated_probability,
+)
 from energiq.config import ElNinoScenariosConfig
 
 MAX_HOUSEHOLD_SAVING_RATIO = 0.55
 DEFAULT_COLLECTIVE_COHORT = 250_000
-MODEL_HIGH_RISK_PROB = 0.45
+MODEL_HIGH_RISK_PROB = HIGH_RISK_THRESHOLD_PROB
+MIN_EFFECTIVE_TARIFF_COP = 250.0
+MAX_EFFECTIVE_TARIFF_COP = 1500.0
+BOOTSTRAP_REPLICATES = 400
+BOOTSTRAP_SEED = 42
 
 
 def _build_model_feature_matrix(
@@ -38,22 +48,123 @@ def _build_model_feature_matrix(
     )
 
     for fname in feature_names:
-        if fname in df.columns:
+        if fname == "_bill_ratio":
+            arr = np.clip((current_bill * bill_multiplier) / safe_scale, 0.0, 2.0)
+        elif fname == "_bill_trend":
+            base_trend = (
+                df["_bill_trend"].fill_null(0.0).to_numpy().astype(np.float64)
+                if "_bill_trend" in df.columns
+                else np.zeros(n, dtype=np.float64)
+            )
+            arr = np.clip(base_trend + trend_delta, -0.5, 1.0)
+        elif fname == "_subsidy_share":
+            if "subsidy_share" in df.columns:
+                arr = np.clip(
+                    df["subsidy_share"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            elif "_subsidy_share" in df.columns:
+                arr = np.clip(
+                    df["_subsidy_share"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            else:
+                arr = np.zeros(n, dtype=np.float64)
+        elif fname == "_prior_overdue_norm":
+            arr = np.clip(days_overdue / 30.0, 0.0, 1.0)
+        elif fname in df.columns:
             arr = df[fname].fill_null(0.0).to_numpy().astype(np.float64)
             if fname == "peak_share":
                 arr = np.clip(arr * peak_multiplier, 0.0, 1.0)
-        elif fname == "_bill_ratio":
-            arr = np.clip((current_bill * bill_multiplier) / safe_scale, 0.0, 2.5)
-        elif fname == "_bill_trend":
-            arr = np.clip(trend_delta, -0.5, 1.0) * np.ones(n, dtype=np.float64)
-        elif fname == "_subsidy_share":
-            arr = np.full(n, 0.12, dtype=np.float64)
-        elif fname == "_prior_overdue_norm":
-            arr = np.clip(days_overdue / 30.0, 0.0, 1.0)
         else:
             arr = np.zeros(n, dtype=np.float64)
         cols.append(arr)
     return np.nan_to_num(np.column_stack(cols), nan=0.0)
+
+
+def _bootstrap_el_nino_ci90(
+    hh_peak_kw: np.ndarray,
+    hh_peak_block_kwh: np.ndarray,
+    cohort_scale_households: int,
+    peak_shift_pct: float,
+    adoption_rate: float,
+    horizon_months: int,
+    point_mw: float,
+    point_gwh: float,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Compute deterministic 90% bootstrap CI (B=400, seed=42) over sufficient households."""
+    n = len(hh_peak_kw)
+    if n == 0 or adoption_rate <= 0.0 or peak_shift_pct <= 0.0:
+        return {"lower": 0.0, "upper": 0.0}, {"lower": 0.0, "upper": 0.0}
+
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    indices = rng.integers(0, n, size=(BOOTSTRAP_REPLICATES, n))
+    scale = float(cohort_scale_households) / float(n)
+
+    mw_samples = (hh_peak_kw[indices].sum(axis=1) * peak_shift_pct * adoption_rate / 1000.0) * scale
+    # 35% net conservation on shifted peak energy per day
+    daily_saved = hh_peak_block_kwh[indices].sum(axis=1) * peak_shift_pct * adoption_rate * 0.35
+    gwh_samples = ((daily_saved * 30.0 * horizon_months) / 1_000_000.0) * scale
+
+    mw_low, mw_high = np.percentile(mw_samples, [5.0, 95.0])
+    gwh_low, gwh_high = np.percentile(gwh_samples, [5.0, 95.0])
+
+    mw_ci = {
+        "lower": round(min(point_mw, float(mw_low)), 3),
+        "upper": round(max(point_mw, float(mw_high)), 3),
+    }
+    gwh_ci = {
+        "lower": round(min(point_gwh, float(gwh_low)), 3),
+        "upper": round(max(point_gwh, float(gwh_high)), 3),
+    }
+    return mw_ci, gwh_ci
+
+
+def _compute_vulnerability_vector(
+    suff: pl.DataFrame,
+    bill_scale: float,
+    bill_multiplier: float = 1.0,
+    peak_multiplier: float = 1.0,
+) -> np.ndarray:
+    """Compute vectorized economic tariff vulnerability (0..100) matching tariff_risk."""
+    n = suff.height
+    bill = (
+        suff["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64) * bill_multiplier
+        if "current_bill_cop" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    sub_share = (
+        np.clip(suff["subsidy_share"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0)
+        if "subsidy_share" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    peak_share = (
+        np.clip(
+            suff["peak_share"].fill_null(0.0).to_numpy().astype(np.float64) * peak_multiplier,
+            0.0,
+            1.0,
+        )
+        if "peak_share" in suff.columns
+        else np.full(n, 0.20, dtype=np.float64)
+    )
+    days_overdue = (
+        suff["days_overdue"].fill_null(0).to_numpy().astype(np.float64)
+        if "days_overdue" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    oa_count = (
+        suff["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
+        if "open_arrears_count" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+
+    safe_scale = max(1.0, bill_scale)
+    vuln = (
+        32.0 * np.clip(bill / safe_scale, 0.0, 1.0)
+        + 23.0 * sub_share
+        + 18.0 * np.clip(peak_share * 2.0, 0.0, 1.0)
+        + 20.0 * np.clip(days_overdue / 30.0, 0.0, 1.0)
+        + 7.0 * np.clip(oa_count / 3.0, 0.0, 1.0)
+    )
+    return np.clip(vuln, 0.0, 100.0)
 
 
 def simulate_el_nino(
@@ -63,7 +174,7 @@ def simulate_el_nino(
     config: ElNinoScenariosConfig,
     payment_model: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Simulate avoided peak MW, curve-consistent GWh, model-backed mora, and segment shares."""
+    """Simulate avoided peak MW (with CI 90%), curve-consistent GWh, and monotonic mora relief."""
     preset = str(params.get("preset", "base"))
     if preset in config.presets and preset != "personalizado":
         p_cfg = config.presets[preset]
@@ -99,57 +210,92 @@ def simulate_el_nino(
             (pl.col("monthly_kwh").fill_null(0.0) / 720.0 * 1.45).alias("_hh_peak_kw")
         )
 
-    total_peak_kw = float(suff_with_peak["_hh_peak_kw"].sum())
+    hh_peak_arr = suff_with_peak["_hh_peak_kw"].fill_null(0.0).to_numpy().astype(np.float64)
+    total_peak_kw = float(hh_peak_arr.sum())
     total_monthly_kwh = float(suff["monthly_kwh"].fill_null(0.0).sum())
 
-    # 24h baseline vs flexible curve (constructed first so saved GWh matches curve integral)
     peak_set = set(config.peak_hours)
     off_peak_hours = [h for h in range(24) if h not in peak_set and h >= 6]
-    hourly_curve: list[dict[str, Any]] = []
 
     if hourly_profiles_df is not None and not hourly_profiles_df.is_empty():
+        suff_profiles = hourly_profiles_df.join(
+            suff.select("household_id"), on="household_id", how="inner"
+        )
         agg_24h = (
-            hourly_profiles_df.join(suff.select("household_id"), on="household_id", how="inner")
-            .group_by("hour")
+            suff_profiles.group_by("hour")
             .agg(pl.col("household_kwh").sum().alias("baseline_kw"))
             .sort("hour")
         )
-        base_map = {int(r["hour"]): float(r["baseline_kw"]) for r in agg_24h.iter_rows(named=True)}
+        hours_col = agg_24h["hour"].to_list()
+        vals_col = agg_24h["baseline_kw"].to_list()
+        base_vec = np.zeros(24, dtype=np.float64)
+        for h_val, b_val in zip(hours_col, vals_col, strict=True):
+            if 0 <= int(h_val) < 24:
+                base_vec[int(h_val)] = float(b_val)
+
+        hh_peak_sum_df = (
+            suff_profiles.filter(pl.col("hour").is_in(config.peak_hours))
+            .group_by("household_id")
+            .agg(pl.col("household_kwh").sum().alias("_hh_peak_block_kwh"))
+        )
+        hh_peak_block_arr = (
+            suff.select("household_id")
+            .join(hh_peak_sum_df, on="household_id", how="left")["_hh_peak_block_kwh"]
+            .fill_null(0.0)
+            .to_numpy()
+            .astype(np.float64)
+        )
     else:
         avg_kw = (total_monthly_kwh / 720.0) if total_monthly_kwh > 0 else 0.0
-        base_map = {h: (total_peak_kw if h in peak_set else avg_kw * 0.85) for h in range(24)}
+        base_vec = np.array(
+            [total_peak_kw if h in peak_set else avg_kw * 0.85 for h in range(24)],
+            dtype=np.float64,
+        )
+        hh_peak_block_arr = hh_peak_arr * float(len(peak_set))
 
-    total_peak_kw_curve = sum(base_map.get(h, 0.0) for h in peak_set)
-    # 65% of shifted peak-window energy is reallocated to off-peak; 35% is net conserved
+    total_peak_kw_curve = float(sum(base_vec[h] for h in peak_set))
     reallocated_total_kw = total_peak_kw_curve * peak_shift_pct * adoption_rate * 0.65
     valley_add_per_hour = reallocated_total_kw / max(1, len(off_peak_hours))
 
-    daily_saved_kwh = 0.0
-    for h in range(24):
-        base_kw = round(base_map.get(h, 0.0), 3)
-        if h in peak_set:
-            flex_kw = round(max(0.0, base_kw * (1.0 - peak_shift_pct * adoption_rate)), 3)
-        elif h in off_peak_hours:
-            flex_kw = round(base_kw + valley_add_per_hour, 3)
-        else:
-            flex_kw = base_kw
-        daily_saved_kwh += base_kw - flex_kw
-        hourly_curve.append(
-            {
-                "hour": h,
-                "hour_label": f"{h:02d}:00",
-                "baseline_kw": base_kw,
-                "flexible_kw": flex_kw,
-            }
-        )
+    flex_vec = base_vec.copy()
+    peak_mask = np.array([h in peak_set for h in range(24)], dtype=bool)
+    off_peak_mask = np.array([h in off_peak_hours for h in range(24)], dtype=bool)
+    flex_vec[peak_mask] = np.maximum(
+        0.0, base_vec[peak_mask] * (1.0 - peak_shift_pct * adoption_rate)
+    )
+    flex_vec[off_peak_mask] = base_vec[off_peak_mask] + valley_add_per_hour
 
-    daily_saved_kwh = max(0.0, daily_saved_kwh)
+    base_rounded = np.round(base_vec, 3)
+    flex_rounded = np.round(flex_vec, 3)
+    daily_saved_kwh = max(0.0, float(np.sum(base_rounded - flex_rounded)))
+
+    hourly_curve = [
+        {
+            "hour": h,
+            "hour_label": f"{h:02d}:00",
+            "baseline_kw": float(base_rounded[h]),
+            "flexible_kw": float(flex_rounded[h]),
+        }
+        for h in range(24)
+    ]
+
     sample_avoided_peak_mw = round((total_peak_kw * peak_shift_pct * adoption_rate) / 1000.0, 6)
     sample_saved_gwh = round((daily_saved_kwh * 30.0 * horizon_months) / 1_000_000.0, 6)
 
     scale_factor = float(config.cohort_scale_households) / float(n_suff)
     cohort_avoided_peak_mw = round(sample_avoided_peak_mw * scale_factor, 3)
     cohort_saved_gwh = round(sample_saved_gwh * scale_factor, 3)
+
+    avoided_peak_mw_ci90, saved_gwh_ci90 = _bootstrap_el_nino_ci90(
+        hh_peak_kw=hh_peak_arr,
+        hh_peak_block_kwh=hh_peak_block_arr,
+        cohort_scale_households=config.cohort_scale_households,
+        peak_shift_pct=peak_shift_pct,
+        adoption_rate=adoption_rate,
+        horizon_months=horizon_months,
+        point_mw=cohort_avoided_peak_mw,
+        point_gwh=cohort_saved_gwh,
+    )
 
     avg_hh_peak = (total_peak_kw / n_suff) if total_peak_kw > 0 else 0.5
     equivalent_peak_homes = (
@@ -158,17 +304,23 @@ def simulate_el_nino(
         else 0
     )
 
-    # Model-backed tariff shock & relief evaluation (uses serialized OOF-calibrated logistic model)
+    # Monotonic model-backed tariff shock & relief (Logistic & HGB JSON ensembles)
     has_model = bool(
         payment_model
         and payment_model.get("supervised_model_used")
-        and payment_model.get("fold_calibrators")
+        and (payment_model.get("fold_calibrators") or payment_model.get("hgb_folds"))
         and not suff.is_empty()
     )
     if has_model:
         assert payment_model is not None
         feat_names = list(payment_model["feature_names"])
         bill_scale = float(payment_model.get("bill_scale") or 300_000.0)
+
+        X_base = _build_model_feature_matrix(
+            suff, feat_names, bill_scale, bill_multiplier=1.0, trend_delta=0.0
+        )
+        base_probs = predict_calibrated_probability(payment_model, X_base)
+
         X_stressed = _build_model_feature_matrix(
             suff,
             feat_names,
@@ -176,8 +328,48 @@ def simulate_el_nino(
             bill_multiplier=1.0 + tariff_increase_pct,
             trend_delta=tariff_increase_pct,
         )
-        stressed_probs = predict_calibrated_probability(payment_model, X_stressed)
-        projected_high_risk = int((stressed_probs >= MODEL_HIGH_RISK_PROB).sum())
+        stressed_probs = np.maximum(
+            base_probs, predict_calibrated_probability(payment_model, X_stressed)
+        )
+
+        oa_count = (
+            suff["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
+            if "open_arrears_count" in suff.columns
+            else np.zeros(suff.height, dtype=np.float64)
+        )
+        oa_days = (
+            suff["open_arrears_max_days"].fill_null(0).to_numpy().astype(np.float64)
+            if "open_arrears_max_days" in suff.columns
+            else np.zeros(suff.height, dtype=np.float64)
+        )
+        arrears_floor = np.where(
+            (oa_count > 0) & (oa_days > MORA_DAYS_THRESHOLD),
+            np.minimum(
+                0.95,
+                0.42 + 0.08 * np.minimum(oa_count, 4.0) + 0.12 * np.minimum(oa_days / 180.0, 1.5),
+            ),
+            0.0,
+        )
+        stressed_probs = np.maximum(stressed_probs, arrears_floor)
+        stressed_vuln = _compute_vulnerability_vector(
+            suff, bill_scale, bill_multiplier=1.0 + tariff_increase_pct
+        )
+        current_bill_arr = (
+            suff["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64)
+            if "current_bill_cop" in suff.columns
+            else np.zeros(suff.height, dtype=np.float64)
+        )
+        bill_exposure_mult = 0.55 + 0.65 * np.clip(
+            current_bill_arr / max(1.0, bill_scale), 0.2, 1.5
+        )
+        tariff_shock_pts = tariff_increase_pct * 85.0 * bill_exposure_mult
+        stressed_score = np.clip(
+            stressed_probs * 70.0 + stressed_vuln * 0.30 + tariff_shock_pts, 0.0, 100.0
+        )
+        stressed_high_mask = (stressed_score >= HIGH_RISK_THRESHOLD_SCORE) | (
+            stressed_probs >= MODEL_HIGH_RISK_PROB
+        )
+        projected_high_risk = int(stressed_high_mask.sum())
 
         if adoption_rate <= 0.0 or peak_shift_pct <= 0.0:
             protected_households = 0
@@ -190,34 +382,77 @@ def simulate_el_nino(
             bill_relief_frac = min(
                 0.45, avg_peak_share * peak_shift_pct * 0.35 + peak_shift_pct * 0.15
             )
+            relieved_mult = max(0.5, (1.0 + tariff_increase_pct) * (1.0 - bill_relief_frac))
+            relieved_peak_mult = max(0.4, 1.0 - peak_shift_pct * 0.65)
             X_relieved = _build_model_feature_matrix(
                 suff,
                 feat_names,
                 bill_scale,
-                bill_multiplier=max(0.5, (1.0 + tariff_increase_pct) * (1.0 - bill_relief_frac)),
-                trend_delta=max(-0.3, tariff_increase_pct - bill_relief_frac),
-                peak_multiplier=max(0.4, 1.0 - peak_shift_pct * 0.65),
+                bill_multiplier=relieved_mult,
+                trend_delta=tariff_increase_pct - bill_relief_frac,
+                peak_multiplier=relieved_peak_mult,
             )
-            relieved_probs = predict_calibrated_probability(payment_model, X_relieved)
-            # Adopters among stressed high-risk households who cross below threshold
-            crossed = (
-                (stressed_probs >= MODEL_HIGH_RISK_PROB) & (relieved_probs < MODEL_HIGH_RISK_PROB)
-            ).sum()
-            protected_households = int(round(float(crossed) * adoption_rate * scale_factor))
-    else:
-        base_risk = suff["tariff_risk_score"].fill_null(0.0)
-        stressed_scores = (base_risk + tariff_increase_pct * 80.0).clip(0.0, 100.0)
-        projected_high_risk = int((stressed_scores >= 55.0).sum())
+            relieved_probs = np.minimum(
+                stressed_probs, predict_calibrated_probability(payment_model, X_relieved)
+            )
+            relieved_vuln = np.minimum(
+                stressed_vuln,
+                _compute_vulnerability_vector(
+                    suff,
+                    bill_scale,
+                    bill_multiplier=relieved_mult,
+                    peak_multiplier=relieved_peak_mult,
+                ),
+            )
+            relieved_shock_pts = np.maximum(
+                0.0, tariff_shock_pts - bill_relief_frac * 95.0 * bill_exposure_mult
+            )
+            relieved_score = np.minimum(
+                stressed_score,
+                np.clip(
+                    relieved_probs * 70.0 + relieved_vuln * 0.30 + relieved_shock_pts, 0.0, 100.0
+                ),
+            )
 
-        relief_points = adoption_rate * peak_shift_pct * 55.0
-        relieved_scores = (stressed_scores - relief_points).clip(0.0, 100.0)
+            discrete_crossed = float(
+                (
+                    stressed_high_mask
+                    & (relieved_score < HIGH_RISK_THRESHOLD_SCORE)
+                    & (relieved_probs < MODEL_HIGH_RISK_PROB)
+                ).sum()
+            )
+            continuous_relief = float(
+                np.maximum(0.0, (stressed_score - relieved_score) / HIGH_RISK_THRESHOLD_SCORE)[
+                    stressed_high_mask
+                ].sum()
+            )
+            protected_households = int(
+                round(max(discrete_crossed, continuous_relief) * adoption_rate * scale_factor)
+            )
+    else:
+        base_risk = suff["tariff_risk_score"].fill_null(0.0).to_numpy().astype(np.float64)
+        stressed_scores = np.clip(base_risk + tariff_increase_pct * 80.0, 0.0, 100.0)
+        stressed_high_mask = stressed_scores >= HIGH_RISK_THRESHOLD_SCORE
+        projected_high_risk = int(stressed_high_mask.sum())
+
         if adoption_rate <= 0.0 or peak_shift_pct <= 0.0:
             protected_households = 0
         else:
-            protected_sample = int(((stressed_scores >= 55.0) & (relieved_scores < 55.0)).sum())
-            protected_households = int(round(protected_sample * scale_factor))
+            relief_points = peak_shift_pct * 55.0
+            relieved_scores = np.clip(stressed_scores - relief_points, 0.0, 100.0)
+            discrete_crossed = float(
+                (stressed_high_mask & (relieved_scores < HIGH_RISK_THRESHOLD_SCORE)).sum()
+            )
+            continuous_relief = float(
+                np.maximum(0.0, (stressed_scores - relieved_scores) / HIGH_RISK_THRESHOLD_SCORE)[
+                    stressed_high_mask
+                ].sum()
+            )
+            protected_households = int(
+                round(max(discrete_crossed, continuous_relief) * adoption_rate * scale_factor)
+            )
 
-    # Breakdown of avoided peak MW by segment
+    # Breakdown of avoided peak MW by segment (vectorized, zero .iter_rows())
     if "segment" in suff_with_peak.columns:
         seg_col = pl.col("segment").fill_null("general")
         lbl_col = (
@@ -245,20 +480,27 @@ def simulate_el_nino(
             }
         )
 
-    segment_contributions: list[dict[str, Any]] = []
-    for row in seg_agg.iter_rows(named=True):
-        seg_peak_kw = float(row["_seg_peak_kw"] or 0.0)
-        seg_mw = round((seg_peak_kw * peak_shift_pct * adoption_rate * scale_factor) / 1000.0, 2)
-        share = round((seg_peak_kw / total_peak_kw) * 100.0, 1) if total_peak_kw > 0 else 0.0
-        segment_contributions.append(
-            {
-                "segment": str(row["_seg"]),
-                "label": str(row["label"]),
-                "households_count": int(row["households_count"]),
-                "avoided_peak_mw": seg_mw,
-                "share_pct": share,
-            }
+    seg_names = seg_agg["_seg"].to_list()
+    seg_labels = seg_agg["label"].to_list()
+    seg_counts = seg_agg["households_count"].to_list()
+    seg_peaks = seg_agg["_seg_peak_kw"].fill_null(0.0).to_list()
+
+    segment_contributions = [
+        {
+            "segment": str(seg_name),
+            "label": str(seg_lbl),
+            "households_count": int(cnt),
+            "avoided_peak_mw": round(
+                (float(pk) * peak_shift_pct * adoption_rate * scale_factor) / 1000.0, 2
+            ),
+            "share_pct": round((float(pk) / total_peak_kw) * 100.0, 1)
+            if total_peak_kw > 0
+            else 0.0,
+        }
+        for seg_name, seg_lbl, cnt, pk in zip(
+            seg_names, seg_labels, seg_counts, seg_peaks, strict=True
         )
+    ]
 
     peak_start = f"{min(config.peak_hours):02d}:00"
     peak_end = f"{max(config.peak_hours) + 1:02d}:00"
@@ -270,7 +512,8 @@ def simulate_el_nino(
         ),
         (
             f"Proyección de cohorte escalada linealmente desde {suff.height} hogares suficientes "
-            f"a {config.cohort_scale_households:,} hogares."
+            f"a {config.cohort_scale_households:,} hogares "
+            f"(IC 90% bootstrap B={BOOTSTRAP_REPLICATES})."
         ),
         (
             "Ahorro en GWh consistente con el área neta reducida en punta (35% conservación "
@@ -286,6 +529,8 @@ def simulate_el_nino(
         "cohort_scale_households": config.cohort_scale_households,
         "cohort_avoided_peak_mw": cohort_avoided_peak_mw,
         "cohort_saved_gwh": cohort_saved_gwh,
+        "avoided_peak_mw_ci90": avoided_peak_mw_ci90,
+        "saved_gwh_ci90": saved_gwh_ci90,
         "projected_high_risk_households": projected_high_risk,
         "protected_households_from_mora": protected_households,
         "equivalent_peak_homes": equivalent_peak_homes,
@@ -363,7 +608,7 @@ def simulate_household_actions(
     collective_cohort: int = DEFAULT_COLLECTIVE_COHORT,
     payment_model: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Simulate monthly kWh, COP savings, projected ICE gain, and model-backed mora reduction."""
+    """Simulate monthly kWh, COP savings, projected ICE gain, and monotonic mora reduction."""
     selected_set = set(selected_offer_ids)
     chosen = [r for r in recommendations if str(r.get("offer_id")) in selected_set]
 
@@ -375,9 +620,13 @@ def simulate_household_actions(
         or (float(household.get("tariff_risk_score") or 0.0) / 100.0)
     )
 
-    effective_tariff = (
-        (current_bill / monthly_kwh) if monthly_kwh > 0 and current_bill > 0 else 890.0
-    )
+    if monthly_kwh > 0 and current_bill > 0:
+        effective_tariff = max(
+            MIN_EFFECTIVE_TARIFF_COP,
+            min(MAX_EFFECTIVE_TARIFF_COP, current_bill / monthly_kwh),
+        )
+    else:
+        effective_tariff = DEFAULT_TARIFF_COP_PER_KWH
 
     raw_saving_kwh = sum(float(r.get("saving_kwh_month") or 0.0) for r in chosen)
     max_saving_kwh = monthly_kwh * MAX_HOUSEHOLD_SAVING_RATIO
@@ -385,7 +634,9 @@ def simulate_household_actions(
 
     raw_saving_cop = sum(float(r.get("saving_cop_month") or 0.0) for r in chosen)
     if raw_saving_kwh > 0 and saving_kwh < raw_saving_kwh:
-        saving_cop = round(saving_kwh * effective_tariff, 2)
+        saving_cop = round(
+            min(saving_kwh * effective_tariff, current_bill * MAX_HOUSEHOLD_SAVING_RATIO), 2
+        )
     else:
         saving_cop = round(min(raw_saving_cop, current_bill * MAX_HOUSEHOLD_SAVING_RATIO), 2)
 
@@ -397,34 +648,40 @@ def simulate_household_actions(
     projected_ice = round(min(100.0, base_ice + ice_gain), 1) if chosen else round(base_ice, 1)
 
     relief_ratio = (saving_cop / current_bill) if current_bill > 0 else 0.0
-    if (
+    has_model = bool(
         chosen
         and payment_model
         and payment_model.get("supervised_model_used")
-        and payment_model.get("fold_calibrators")
-    ):
+        and (payment_model.get("fold_calibrators") or payment_model.get("hgb_folds"))
+    )
+    if has_model:
+        assert payment_model is not None
         hh_peak = float(household.get("peak_kw") or 0.5)
         peak_red_frac = min(0.55, peak_reduction_kw / max(0.2, hh_peak))
-        hh_row_df = pl.DataFrame(
-            [
-                {
-                    **{
-                        k: v for k, v in household.items() if isinstance(v, (int, float, str, bool))
-                    },
-                    "current_bill_cop": new_bill,
-                }
-            ]
-        )
+        base_scalars = {
+            k: v for k, v in household.items() if isinstance(v, (int, float, str, bool))
+        }
+        feat_names = list(payment_model["feature_names"])
+        bill_scale = float(payment_model.get("bill_scale") or 300_000.0)
+
+        X_base = _build_model_feature_matrix(pl.DataFrame([base_scalars]), feat_names, bill_scale)
         X_new = _build_model_feature_matrix(
-            hh_row_df,
-            list(payment_model["feature_names"]),
-            float(payment_model.get("bill_scale") or 300_000.0),
+            pl.DataFrame([{**base_scalars, "current_bill_cop": new_bill}]),
+            feat_names,
+            bill_scale,
             bill_multiplier=1.0,
             trend_delta=-relief_ratio,
             peak_multiplier=max(0.45, 1.0 - peak_red_frac),
         )
-        model_prob = float(predict_calibrated_probability(payment_model, X_new)[0])
-        projected_prob = round(min(base_prob, model_prob) if relief_ratio > 0 else model_prob, 4)
+        p_base_model = float(predict_calibrated_probability(payment_model, X_base)[0])
+        p_new_model = float(predict_calibrated_probability(payment_model, X_new)[0])
+        delta_prob = max(0.0, p_base_model - p_new_model)
+        # Scale smoothly from observed household base_prob while staying monotonic in relief
+        heuristic_drop = base_prob * min(0.45, 0.85 * relief_ratio + 0.15 * peak_red_frac)
+        projected_prob = round(
+            max(0.01, base_prob - max(delta_prob, heuristic_drop if relief_ratio > 0 else 0.0)),
+            4,
+        )
     else:
         projected_prob = (
             round(max(0.01, base_prob * max(0.45, 1.0 - 1.3 * relief_ratio)), 4)

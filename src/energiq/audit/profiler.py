@@ -38,17 +38,30 @@ def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditR
     lf = bundle.ami.frame
     cols = lf.collect_schema().names()
 
-    stats_row = (
-        lf.select(
-            pl.len().alias("_total_rows"),
-            pl.col("timestamp").min().alias("_min_ts"),
-            pl.col("timestamp").max().alias("_max_ts"),
-            pl.col("timestamp").dt.date().n_unique().alias("_coverage_days"),
-            *[pl.col(col).null_count().alias(f"_null_{col}") for col in cols],
-        )
-        .collect()
-        .row(0, named=True)
+    stats_lf = lf.select(
+        pl.len().alias("_total_rows"),
+        pl.col("timestamp").min().alias("_min_ts"),
+        pl.col("timestamp").max().alias("_max_ts"),
+        pl.col("timestamp").dt.date().n_unique().alias("_coverage_days"),
+        *[pl.col(col).null_count().alias(f"_null_{col}") for col in cols],
     )
+    hh_summary_lf = (
+        lf.group_by("household_id")
+        .agg(
+            pl.len().alias("hours_observed"),
+            pl.col("active_kwh").fill_null(0.0).sum().alias("total_kwh"),
+        )
+        .select(
+            pl.len().alias("total_hh"),
+            ((pl.col("hours_observed") >= MIN_SUFFICIENT_HOURS) & (pl.col("total_kwh") > 0.0))
+            .sum()
+            .cast(pl.Int64)
+            .alias("sufficient_hh"),
+        )
+    )
+
+    stats_df, hh_summary_df = pl.collect_all([stats_lf, hh_summary_lf])
+    stats_row = stats_df.row(0, named=True)
 
     total_rows = int(stats_row["_total_rows"])
     missing_pct = {
@@ -88,20 +101,9 @@ def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditR
     coverage_days = int(stats_row["_coverage_days"])
 
     hh_summary = (
-        lf.group_by("household_id")
-        .agg(
-            pl.len().alias("hours_observed"),
-            pl.col("active_kwh").fill_null(0.0).sum().alias("total_kwh"),
-        )
-        .select(
-            pl.len().alias("total_hh"),
-            ((pl.col("hours_observed") >= MIN_SUFFICIENT_HOURS) & (pl.col("total_kwh") > 0.0))
-            .sum()
-            .cast(pl.Int64)
-            .alias("sufficient_hh"),
-        )
-        .collect()
-        .row(0, named=True)
+        hh_summary_df.row(0, named=True)
+        if not hh_summary_df.is_empty()
+        else {"total_hh": 0, "sufficient_hh": 0}
     )
     total_hh = int(hh_summary["total_hh"])
     sufficient_hh = int(hh_summary["sufficient_hh"])

@@ -181,6 +181,75 @@ def test_epm_loader_dedups_concepts_filters_cancelada_and_excludes_zero_voltage(
     assert risks["H15"]["open_arrears_count"] == 2
     assert risks["H15"]["reactive_surcharge_total_cop"] == pytest.approx(300000.0, abs=1.0)
     assert risks["H01"]["days_overdue"] == 0
+    # Active open arrears must push H15 above H01 cleanly
+    assert risks["H15"]["tariff_risk_score"] > risks["H01"]["tariff_risk_score"]
+    assert "subsidy_share" in risk_res.scores.columns
+
+
+def test_open_arrears_resolve_h02_vs_h04_and_h15_savings_alignment():
+    from energiq.analytics.simulation import simulate_household_actions
+
+    cfg = EnergiQConfig.load(Path("configs"))
+    hh = pl.DataFrame(
+        {
+            "household_id": ["H02", "H04", "H15"],
+            "coverage_status": ["sufficient", "sufficient", "sufficient"],
+            "monthly_kwh": [103.0, 122.0, 97.0],
+            "peak_share": [0.17, 0.21, 0.16],
+            "load_factor": [0.42, 0.48, 0.45],
+            "night_base_ratio": [0.55, 0.60, 0.50],
+            "volatility_cv": [0.35, 0.40, 0.30],
+            "anomaly_rate": [0.02, 0.03, 0.01],
+            "ice_score": [58.0, 56.0, 52.0],
+            "curva_punta": [60.0, 55.0, 58.0],
+            "carga_base": [55.0, 52.0, 50.0],
+            "calidad_electrica": [70.0, 72.0, 60.0],
+            "segment": ["carga_base_elevada", "consumo_irregular", "consumo_irregular"],
+            "bloque_diurno_pct": [35.0, 35.0, 38.0],
+            "pico_nocturno_pct": [25.0, 25.0, 22.0],
+            "current_bill_cop": [76198.92, 99766.74, 71408.73],
+        }
+    )
+    billing = pl.DataFrame(
+        {
+            "household_id": ["H02", "H02", "H04", "H04", "H15", "H15"],
+            "billing_period": [
+                "2026-07-10",
+                "2026-08-13",
+                "2026-07-10",
+                "2026-08-13",
+                "2026-07-10",
+                "2026-08-13",
+            ],
+            "bill_amount_cop": [66047.95, 91775.27, 45873.33, 103832.10, 88732.15, 71408.73],
+            "subsidy_cop": [13034.62, 12825.73, 14600.86, 15258.94, 14588.73, 12601.54],
+            "payment_status": ["en_mora", "en_mora", "al_dia", "al_dia", "en_mora", "en_mora"],
+            "days_overdue": [18, 25, 0, 0, 59, 25],
+            "is_matured": [True, True, True, True, True, True],
+        }
+    )
+    open_arrears = pl.DataFrame(
+        {
+            "household_id": ["H02", "H15"],
+            "open_arrears_count": [4, 14],
+            "open_arrears_max_days": [180, 453],
+        }
+    )
+    risk_res = evaluate_supervised_tariff_risk(
+        billing_df=billing, features_df=hh, open_arrears_df=open_arrears
+    )
+    scores = {r["household_id"]: r for r in risk_res.scores.iter_rows(named=True)}
+    assert scores["H02"]["tariff_risk_score"] > scores["H04"]["tariff_risk_score"]
+    assert scores["H02"]["delinquency_probability"] > scores["H04"]["delinquency_probability"]
+
+    # H15 recommendations vs simulate_household_actions must align on reconstructed bill
+    enriched = hh.join(risk_res.scores, on="household_id", how="left")
+    recs = generate_recommendations(enriched, cfg.offers)
+    h15_recs = [r for r in recs.filter(pl.col("household_id") == "H15").iter_rows(named=True)]
+    h15_row = enriched.filter(pl.col("household_id") == "H15").row(0, named=True)
+    sim = simulate_household_actions(h15_row, h15_recs, [r["offer_id"] for r in h15_recs[:2]])
+    expected_cop = sum(r["saving_cop_month"] for r in h15_recs[:2])
+    assert sim["saving_cop_month"] == pytest.approx(expected_cop, rel=1e-2)
 
 
 def test_epm_6_plus_2_portfolio_prioritization_and_csv_export():

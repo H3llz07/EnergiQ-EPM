@@ -50,7 +50,7 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
 
     # --- Official EPM Portfolio Rules ---
     if rule == "prepago_control_mora":
-        cond = (risk_lvl == "alto") | (days_od >= 15) | (prob >= 0.45) | (mora_months >= 4)
+        cond = (risk_lvl == "alto") | (days_od >= 15) | (prob >= 0.55) | (mora_months >= 4)
         fit = (
             pl.when(days_od >= 90).then(14.0).when(days_od >= 15).then(10.0).otherwise(0.0)
             + pl.when(risk_lvl == "alto").then(8.0).otherwise(0.0)
@@ -491,7 +491,7 @@ def generate_recommendations(
         .alias("_eff_tariff"),
         (
             (pl.col("tariff_risk_level").fill_null("bajo") == "alto")
-            | (pl.col("delinquency_probability").fill_null(0.0) >= 0.45)
+            | (pl.col("delinquency_probability").fill_null(0.0) >= 0.55)
             | (pl.col("days_overdue").fill_null(0) >= 15)
         ).alias("_is_vulnerable"),
     )
