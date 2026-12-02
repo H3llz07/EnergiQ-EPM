@@ -185,7 +185,7 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
                 initial={{ clipPath: "inset(0 100% 0 0)", opacity: 0.4 }}
                 animate={{ clipPath: "inset(0 0% 0 0)", opacity: 1 }}
                 transition={{ duration: 0.75, delay: 0.55, ease: EASE_EXECUTIVE }}
-                className="font-editorial text-4xl sm:text-5xl font-bold tracking-tight text-white"
+                className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white"
               >
                 Energi<span className="text-[#00C86B]">Q</span>
               </m.p>

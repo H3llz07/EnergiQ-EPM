@@ -131,15 +131,15 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="epm-anchor-card p-5 text-white sm:border-b xl:border-b-0 border-white/10">
-            <dt className="text-xs font-medium text-white/80">ICE promedio de cartera</dt>
+          <div className="p-5 sm:border-b xl:border-b-0 border-border-epm">
+            <dt className="text-xs font-medium text-ink-muted">ICE promedio de cartera</dt>
             <dd className="mt-2 flex items-baseline gap-2">
-              <span className="font-editorial text-3xl font-semibold text-white tabular-nums">
+              <span className="text-3xl font-bold text-ink tabular-nums">
                 {formatDec1(animAvgIce)}
               </span>
-              <span className="text-sm text-[#7EE8B0] tabular-nums">/ 100</span>
+              <span className="text-sm text-ink-muted tabular-nums">/ 100</span>
             </dd>
-            <p className="mt-1.5 text-xs text-white/75">
+            <p className="mt-1.5 text-xs text-ink-muted">
               Exclusivo desempeño eléctrico relativo a pares
             </p>
           </div>

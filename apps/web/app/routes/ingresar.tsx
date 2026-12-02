@@ -62,7 +62,7 @@ export default function IngresarRoute({ loaderData }: Route.ComponentProps) {
       <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
         <div className="max-w-4xl w-full space-y-8">
           <div className="max-w-2xl space-y-2">
-            <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-ink">
+            <h1 className="text-2xl sm:text-3xl font-bold text-ink">
               Selecciona el perfil para ingresar en 1 clic
             </h1>
             <p className="text-sm sm:text-base text-ink-muted">
@@ -77,33 +77,33 @@ export default function IngresarRoute({ loaderData }: Route.ComponentProps) {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.35, ease: EASE_EXECUTIVE }}
-              className="epm-anchor-card rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 text-white"
+              className="rounded-2xl border border-border-epm bg-surface p-6 sm:p-7 flex flex-col justify-between gap-6 shadow-[var(--shadow-card)] hover:border-epm-mid transition-colors duration-150"
             >
               <div className="space-y-4">
-                <div className="size-12 rounded-xl bg-white/10 text-[#7EE8B0] border border-white/15 flex items-center justify-center">
+                <div className="size-12 rounded-xl bg-epm-deep text-white flex items-center justify-center">
                   <Building2 className="size-6" strokeWidth={1.85} aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-white">Modo EPM</h2>
-                  <p className="text-sm font-medium text-[#7EE8B0] mt-0.5">
+                  <h2 className="text-xl font-bold text-ink">Modo EPM</h2>
+                  <p className="text-sm font-medium text-epm-mid mt-0.5">
                     Analista / Gestor de Cartera Residencial
                   </p>
                 </div>
-                <p className="text-sm text-white/80 leading-relaxed">
+                <p className="text-sm text-ink-muted leading-relaxed">
                   Visión consolidada de hogares AMI, distribución del ICE, priorización por riesgo
                   tarifario separado y simulador interactivo ante El Niño.
                 </p>
-                <ul className="space-y-2 text-sm text-white/95">
+                <ul className="space-y-2 text-sm text-ink">
                   <li className="flex items-start gap-2">
-                    <Check className="size-4 text-[#7EE8B0] shrink-0 mt-0.5" aria-hidden="true" />
+                    <Check className="size-4 text-epm-brand shrink-0 mt-0.5" aria-hidden="true" />
                     <span>Resumen ejecutivo, histograma ICE y descarga CSV</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Check className="size-4 text-[#7EE8B0] shrink-0 mt-0.5" aria-hidden="true" />
+                    <Check className="size-4 text-epm-brand shrink-0 mt-0.5" aria-hidden="true" />
                     <span>Simulador El Niño en MW evitados y GWh ahorrados</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Check className="size-4 text-[#7EE8B0] shrink-0 mt-0.5" aria-hidden="true" />
+                    <Check className="size-4 text-epm-brand shrink-0 mt-0.5" aria-hidden="true" />
                     <span>Cartera prioritaria y auditoría Spearman / Silhouette</span>
                   </li>
                 </ul>
@@ -112,29 +112,29 @@ export default function IngresarRoute({ loaderData }: Route.ComponentProps) {
               <div className="space-y-3">
                 <Link
                   to="/epm"
-                  className="w-full inline-flex items-center justify-center gap-2 ps-5 pe-4 py-3 rounded-full bg-white text-[#123727] text-sm font-semibold hover:bg-[#E9F5EE] transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
+                  className="w-full inline-flex items-center justify-center gap-2 ps-5 pe-4 py-3 rounded-full bg-epm-primary text-white text-sm font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
                 >
                   <span>Entrar a Modo EPM</span>
                   <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
                 </Link>
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-xs text-white/70 me-1">Atajos EPM:</span>
+                  <span className="text-xs text-ink-muted me-1">Atajos EPM:</span>
                   <Link
                     to="/epm/el-nino"
-                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-white/90 hover:bg-white/20 transition-colors"
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
                   >
                     Simulador El Niño
                   </Link>
                   <Link
                     to="/epm/clientes"
-                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-white/90 hover:bg-white/20 transition-colors"
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
                   >
                     Cartera Prioritaria
                   </Link>
                   <Link
                     to="/epm/auditoria"
-                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-white/90 hover:bg-white/20 transition-colors"
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-canvas border border-border-epm text-ink-muted hover:text-ink hover:border-epm-mid transition-colors"
                   >
                     Auditoría
                   </Link>

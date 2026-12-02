@@ -318,7 +318,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                               Benchmark comparativo de modelos (OOF):
                             </p>
                             <div className="overflow-x-auto">
-                              <table className="epm-table-clean w-full border-collapse text-xs tabular-nums">
+                              <table className="w-full border-collapse text-xs tabular-nums">
                                 <thead>
                                   <tr className="border-b border-border-epm text-ink-muted">
                                     <th scope="col" className="py-1.5 pe-3 text-start font-semibold">
