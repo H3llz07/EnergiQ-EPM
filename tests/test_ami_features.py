@@ -224,3 +224,63 @@ def test_ami_features_recurrence_and_null_exclusion_and_until_cutoff() -> None:
     assert ym_df.height == 1
     assert ym_df.row(0, named=True)["hours_observed"] == 718
     assert ym_df.row(0, named=True)["peak_share"] > 0.0
+
+
+def test_ami_features_filters_solar_cloud_noise_low_jitter_and_sorts_by_severity() -> None:
+    start = datetime(2026, 5, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+
+    # 30 days for a solar prosumer (net import = 0 on sunny middays, small import when cloudy)
+    for idx in range(720):
+        ts = start + timedelta(hours=idx)
+        day = idx // 24
+        hour = ts.hour
+        if 10 <= hour <= 15:
+            # 22 sunny days exporting (-0.25), 8 cloudy days importing 0.05..0.14 kW (not anomalous)
+            active = -0.25 if day < 22 else 0.05 + 0.01 * (day - 22)
+        elif 0 <= hour <= 5:
+            active = 0.12
+        elif 18 <= hour <= 20:
+            active = 0.30
+        else:
+            active = 0.18
+
+        # Inject 2 real severe spikes at hour 20 (different severities to verify ordering)
+        if hour == 20 and day == 5:
+            active = 1.60
+        if hour == 20 and day == 12:
+            active = 2.40
+        # Inject 2 real outage drops to 0.00 kW at hour 3 (expected 0.12 kW)
+        if hour == 3 and day in (7, 14):
+            active = 0.0
+
+        rows.append({"household_id": "HH_PROSUMER", "timestamp": ts, "active_kwh": active})
+
+    # 30 days for a low-consumption non-solar home with routine +0.07 kW noise (must NOT trigger)
+    for idx in range(720):
+        ts = start + timedelta(hours=idx)
+        day = idx // 24
+        hour = ts.hour
+        active = 0.08
+        if hour == 11 and day in (3, 9, 15):
+            active = 0.15  # +0.07 kW routine appliance (< 0.15 kW physical floor)
+        rows.append({"household_id": "HH_LOW", "timestamp": ts, "active_kwh": active})
+
+    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20])
+    by_id = {r["household_id"]: r for r in res.household_features.iter_rows(named=True)}
+
+    # Low-consumption routine jitter (+70 W) must produce zero anomalies
+    assert by_id["HH_LOW"]["anomaly_count"] == 0
+
+    # Solar prosumer must ignore cloudy midday 50..140 W imports, keeping only real spikes + drops
+    prosumer_events = res.anomaly_events.filter(pl.col("household_id") == "HH_PROSUMER")
+    assert prosumer_events.height == 4
+    midday_false_positives = prosumer_events.filter(pl.col("hour").is_between(10, 15))
+    assert midday_false_positives.height == 0
+
+    # Events must be sorted by |z_score| descending (2.40 kW spike first, then 1.60 kW spike)
+    abs_z = [abs(float(z)) for z in prosumer_events["z_score"].to_list()]
+    assert abs_z == sorted(abs_z, reverse=True)
+    assert prosumer_events.row(0, named=True)["observed_kwh"] == pytest.approx(2.4, abs=1e-3)
+    drops = prosumer_events.filter(pl.col("observed_kwh") == 0.0)
+    assert drops.height == 2

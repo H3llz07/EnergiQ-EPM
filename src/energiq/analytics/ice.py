@@ -30,7 +30,7 @@ class IceResult:
 
 
 def _peer_score(values: np.ndarray, *, higher_is_better: bool) -> np.ndarray:
-    """Scale peer values robustly into [0, 100] using P5..P95 winsorized bounds."""
+    """Scale peer values smoothly into [2, 98] using P5..P95 core and tanh tail compression."""
     if values.size == 0:
         return np.array([], dtype=np.float64)
     clean = np.nan_to_num(values.astype(np.float64), nan=0.0, posinf=0.0, neginf=0.0)
@@ -41,7 +41,16 @@ def _peer_score(values: np.ndarray, *, higher_is_better: bool) -> np.ndarray:
         hi = float(np.max(clean))
     if hi - lo <= 1e-12:
         return np.full(clean.shape, 75.0, dtype=np.float64)
-    norm = np.clip((clean - lo) / (hi - lo), 0.0, 1.0)
+    core = (clean - lo) / (hi - lo)
+    norm = np.where(
+        core < 0.0,
+        0.05 - 0.03 * np.tanh(-core),
+        np.where(
+            core > 1.0,
+            0.95 + 0.03 * np.tanh(core - 1.0),
+            0.05 + 0.90 * core,
+        ),
+    )
     if not higher_is_better:
         norm = 1.0 - norm
     return norm * 100.0
@@ -327,6 +336,11 @@ def compute_ice_scores(
 
     assumptions: list[str] = []
     if not suff_df.is_empty():
+        assumptions.append(
+            "Normalización relativa ICE entre P5–P95 mapeada a [5, 95] con suavizado "
+            "monotónico de colas hacia [2, 98] para distinguir hogares evaluados de "
+            "casos sin cobertura."
+        )
         if not peer_stratification_used:
             assumptions.append(
                 f"Estratificación por estrato desactivada (cohorte global N={suff_df.height} "

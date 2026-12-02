@@ -1,7 +1,8 @@
+import numpy as np
 import polars as pl
 import pytest
 
-from energiq.analytics.ice import BASE_ICE_WEIGHTS, compute_ice_scores
+from energiq.analytics.ice import BASE_ICE_WEIGHTS, _peer_score, compute_ice_scores
 
 
 def _sample_features(with_quality: bool = True) -> pl.DataFrame:
@@ -117,3 +118,25 @@ def test_ice_top_20_agreement_and_assumptions_on_n22() -> None:
         assert row["top_20_agreement"] * 4 == pytest.approx(
             round(row["top_20_agreement"] * 4), abs=1e-6
         )
+
+
+def test_ice_peer_score_smooths_tails_without_literal_zero_or_hundred() -> None:
+    feats = _sample_features(with_quality=True).head(22)
+    res = compute_ice_scores(feats, min_peer_group_size=15)
+    suff = res.scores.filter(pl.col("coverage_status") == "sufficient")
+
+    for col in ("curva_punta", "estabilidad", "carga_base", "calidad_electrica", "ice_score"):
+        assert float(suff[col].min()) >= 2.0
+        assert float(suff[col].max()) <= 98.0
+        assert float(suff[col].min()) > 0.0
+        assert float(suff[col].max()) < 100.0
+
+    # Strict monotonicity across core and compressed tails (even extreme outliers stay ordered)
+    raw = np.array([0.05, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.50, 5.00])
+    asc = _peer_score(raw, higher_is_better=True)
+    desc = _peer_score(raw, higher_is_better=False)
+    assert np.all(np.diff(asc) > 0.0)
+    assert np.all(np.diff(desc) < 0.0)
+    assert float(asc.min()) >= 2.0 and float(asc.max()) <= 98.0
+    assert float(desc.min()) >= 2.0 and float(desc.max()) <= 98.0
+    assert any("suavizado" in msg.lower() for msg in res.assumptions)

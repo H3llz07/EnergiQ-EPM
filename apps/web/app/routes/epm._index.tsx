@@ -338,13 +338,19 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
 
       <section className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-          <div>
+          <div className="space-y-1">
             <h2 className="text-base sm:text-lg font-bold text-ink">
               Comparativa de segmentos energéticos
             </h2>
-            <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
+            <p className="text-xs sm:text-sm text-ink-muted">
               Perfiles de comportamiento identificados sobre la curva horaria AMI normalizada.
             </p>
+            {summary.segments.length > 0 && summary.segments.length < 4 && (
+              <p className="inline-flex items-center gap-1.5 rounded-full border border-border-epm bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-muted tabular-nums">
+                {summary.segments.length} perfiles robustos seleccionados automáticamente (soporte
+                mínimo ≥ 3 hogares por clúster sobre n = {formatInt(summary.total_households)})
+              </p>
+            )}
           </div>
           <Link
             to="/epm/clientes"
@@ -355,7 +361,18 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
 
-        <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div
+          data-testid="epm-segments-grid"
+          className={`grid md:grid-cols-2 ${
+            summary.segments.length === 1
+              ? "xl:grid-cols-1"
+              : summary.segments.length === 2
+                ? "xl:grid-cols-2"
+                : summary.segments.length === 3
+                  ? "xl:grid-cols-3"
+                  : "xl:grid-cols-4"
+          } gap-4`}
+        >
           {summary.segments.map((seg) => {
             const visual = getSegmentVisual(seg.segment, seg.label);
             return (
