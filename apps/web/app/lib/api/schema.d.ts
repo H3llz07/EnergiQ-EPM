@@ -246,6 +246,8 @@ export interface components {
             method: string;
             /** P Value */
             p_value?: number | null;
+            /** Q Value */
+            q_value?: number | null;
             /** Sample Size */
             sample_size: number;
             /** Strength */
@@ -274,6 +276,8 @@ export interface components {
              * @enum {string}
              */
             dataset_mode: "synthetic_demo" | "epm_real";
+            /** Default Household Id */
+            default_household_id?: string | null;
             /** Generated At */
             generated_at: string;
             /** Has Power Quality */
@@ -452,6 +456,11 @@ export interface components {
         };
         /** HealthResponse */
         HealthResponse: {
+            /**
+             * Artifacts Ready
+             * @default false
+             */
+            artifacts_ready: boolean;
             /**
              * Status
              * @default ok
@@ -641,6 +650,22 @@ export interface components {
             /** Estabilidad */
             estabilidad?: number | null;
         };
+        /** ModelBenchmarkEntry */
+        ModelBenchmarkEntry: {
+            /** Brier Score */
+            brier_score?: number | null;
+            /** Model Name */
+            model_name: string;
+            /** Pr Auc */
+            pr_auc?: number | null;
+            /** Roc Auc */
+            roc_auc?: number | null;
+            /**
+             * Selected
+             * @default false
+             */
+            selected: boolean;
+        };
         /** PaymentModelFeature */
         PaymentModelFeature: {
             /** Feature */
@@ -659,6 +684,8 @@ export interface components {
              * @default 0
              */
             cv_folds: number;
+            /** Model Benchmark */
+            model_benchmark?: components["schemas"]["ModelBenchmarkEntry"][] | null;
             /**
              * Model Mode
              * @default cross_sectional_fallback

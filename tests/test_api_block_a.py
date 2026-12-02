@@ -189,3 +189,153 @@ def test_missing_artifacts_returns_503_never_fake_fallback(
         resp = client.get(path)
         assert resp.status_code == 503
         assert "artefactos" in resp.json()["detail"].lower()
+
+
+def test_store_o1_cache_defensive_copies_and_mtime_invalidation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.api.store import ArtifactStore
+
+    _seed_processed_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    pl.DataFrame(
+        {
+            "household_id": ["HH_0001", "HH_0001"],
+            "hour": [0, 1],
+            "household_kwh": [0.4, 0.5],
+            "normalized_share": [0.44, 0.56],
+            "segment_avg_kwh": [0.45, 0.50],
+            "is_anomaly": [False, True],
+        }
+    ).write_parquet(tmp_path / "hourly_profiles.parquet")
+    pl.DataFrame(
+        {
+            "household_id": ["HH_0001"],
+            "timestamp": ["2026-10-01T01:00:00"],
+            "hour": [1],
+            "observed_kwh": [1.5],
+            "expected_kwh": [0.5],
+            "z_score": [5.2],
+            "reason": ["Pico anómalo"],
+        }
+    ).write_parquet(tmp_path / "anomaly_events.parquet")
+    pl.DataFrame(
+        {
+            "household_id": ["HH_0001"],
+            "offer_id": ["OFF_1"],
+            "title": ["Mover pico"],
+            "category": ["habito"],
+            "description": ["Mover lavado"],
+            "estimated_saving_kwh": [10.0],
+            "estimated_saving_cop": [7700.0],
+            "estimated_cost_cop": [0],
+            "payback_months": [0.0],
+            "is_official_epm": [True],
+        }
+    ).write_parquet(tmp_path / "recommendations.parquet")
+
+    store = ArtifactStore(tmp_path)
+
+    # First hit warms O(1) indexes; second hit must NOT scan or read parquet from disk
+    assert store.load_household_row("HH_0001") is not None
+    assert store.load_household_profile("HH_0001").height == 2
+    assert len(store.load_household_anomalies("HH_0001")) == 1
+    assert len(store.load_household_recommendations("HH_0001")) == 1
+
+    def _forbid_io(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Unexpected disk parquet read on cached O(1) lookup")
+
+    monkeypatch.setattr(pl, "read_parquet", _forbid_io)
+    monkeypatch.setattr(pl, "scan_parquet", _forbid_io)
+
+    row_copy = store.load_household_row("HH_0001")
+    assert row_copy is not None
+    row_copy["ice_score"] = -999.0
+    assert store.load_household_row("HH_0001")["ice_score"] == pytest.approx(42.5)  # type: ignore[index]
+    assert store.load_household_profile("HH_0001").height == 2
+    assert len(store.load_household_anomalies("HH_0001")) == 1
+    assert len(store.load_household_recommendations("HH_0001")) == 1
+
+    # Defensive copy on JSON audit_metrics
+    m1 = store.load_audit_metrics()
+    m1["dataset_mode"] = "corrupted"
+    assert store.load_audit_metrics()["dataset_mode"] == "synthetic_demo"
+
+
+def test_privacy_mode_error_value_error_and_health_and_default_household(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.api.store import PrivacyModeError
+
+    assert issubclass(PrivacyModeError, PermissionError)
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    client = TestClient(app)
+
+    # Empty data dir -> /health still 200 ok with artifacts_ready=False
+    h_empty = client.get("/health")
+    assert h_empty.status_code == 200
+    assert h_empty.json()["status"] == "ok"
+    assert h_empty.json()["artifacts_ready"] is False
+
+    # Seed epm_real while server locked to synthetic_demo -> PrivacyModeError 403
+    _seed_processed_artifacts(tmp_path, dataset_mode="epm_real")
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+    h_ready = client.get("/health")
+    assert h_ready.status_code == 200
+    assert h_ready.json()["artifacts_ready"] is True
+
+    resp_403 = client.get("/api/diagnostics/data-status")
+    assert resp_403.status_code == 403
+
+    # Allowed mode -> default_household_id resolved dynamically (not hardcoded)
+    monkeypatch.setattr(settings, "DATASET_MODE", "epm_real")
+    resp_ok = client.get("/api/diagnostics/data-status")
+    assert resp_ok.status_code == 200
+    assert resp_ok.json()["default_household_id"] == "HH_0001"
+
+    # ValueError handler must not leak internal server paths
+    (tmp_path / "audit_metrics.json").write_text('["not-an-object"]', encoding="utf-8")
+    resp_val = client.get("/api/diagnostics/data-status")
+    assert resp_val.status_code == 500
+    assert str(tmp_path) not in resp_val.json()["detail"]
+
+
+def test_portfolio_null_guards_and_search_max_length(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_processed_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    pl.DataFrame(
+        {
+            "household_id": ["H_NULL", "H_OK"],
+            "segment": [None, "eficiente_estable"],
+            "segment_label": [None, "Eficiente estable"],
+            "ice_score": [None, 80.0],
+            "tariff_risk_score": [None, 20.0],
+            "tariff_risk_level": [None, "bajo"],
+            "monthly_kwh": [None, 200.0],
+            "potential_saving_kwh": [None, 15.0],
+            "potential_saving_cop": [None, 11550.0],
+            "coverage_status": ["insufficient", "sufficient"],
+        }
+    ).write_parquet(tmp_path / "households_ice.parquet")
+
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+    client = TestClient(app)
+
+    # Default household must prefer sufficient ("H_OK" over "H_NULL")
+    status = client.get("/api/diagnostics/data-status").json()
+    assert status["default_household_id"] == "H_OK"
+
+    resp = client.get("/api/portfolio/households")
+    assert resp.status_code == 200
+    by_id = {item["household_id"]: item for item in resp.json()["items"]}
+    assert by_id["H_NULL"]["ice_score"] is None
+    assert by_id["H_NULL"]["tariff_risk_score"] == 0.0
+    assert by_id["H_NULL"]["tariff_risk_level"] == "bajo"
+
+    # Search > 120 chars must be rejected with 422
+    too_long = client.get("/api/portfolio/households", params={"search": "a" * 121})
+    assert too_long.status_code == 422

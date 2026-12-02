@@ -1,5 +1,6 @@
 """Portfolio summary and paginated household listing router (Block A)."""
 
+import threading
 from typing import Literal
 
 import polars as pl
@@ -20,6 +21,8 @@ from apps.api.schemas import (
 from apps.api.store import ArtifactStore
 
 router = APIRouter(tags=["portfolio"])
+_SUMMARY_LOCK = threading.Lock()
+_SUMMARY_CACHE: dict[tuple[str, int, str], PortfolioSummaryResponse] = {}
 
 SortColumn = Literal[
     "ice_score",
@@ -72,7 +75,14 @@ def _build_ice_histogram(df: pl.DataFrame) -> list[IceHistogramBin]:
 def get_portfolio_summary(
     store: ArtifactStore = Depends(get_store),
 ) -> PortfolioSummaryResponse:
-    df, dataset_mode = _load_portfolio_artifacts(store)
+    dataset_mode = store.assert_dataset_mode_allowed(settings.DATASET_MODE)
+    cache_key = (str(store.data_path.resolve()), store.get_households_mtime_ns(), dataset_mode)
+    with _SUMMARY_LOCK:
+        cached = _SUMMARY_CACHE.get(cache_key)
+        if cached is not None:
+            return cached.model_copy(deep=True)
+
+    df = store.load_households_ice()
     total = df.height
 
     if total == 0:
@@ -136,7 +146,7 @@ def get_portfolio_summary(
         for r in seg_rows.iter_rows(named=True)
     ]
 
-    return PortfolioSummaryResponse(
+    response = PortfolioSummaryResponse(
         dataset_mode=dataset_mode,
         total_households=total,
         avg_ice=avg_ice,
@@ -147,6 +157,9 @@ def get_portfolio_summary(
         tariff_risk_distribution=risk_dist,
         segments=segments,
     )
+    with _SUMMARY_LOCK:
+        _SUMMARY_CACHE[cache_key] = response
+    return response.model_copy(deep=True)
 
 
 @router.get("/api/portfolio/households", response_model=HouseholdListResponse)
@@ -155,7 +168,7 @@ def list_households(
     min_ice: float | None = Query(default=None, ge=0, le=100),
     max_ice: float | None = Query(default=None, ge=0, le=100),
     risk_level: RiskLevel | None = Query(default=None),
-    search: str | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=120),
     sort_by: SortColumn = Query(default="ice_score"),
     sort_dir: SortDir = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -212,16 +225,31 @@ def list_households(
 
     items = [
         HouseholdSummaryItem(
-            household_id=str(r["household_id"]),
-            segment=str(r["segment"]),
-            segment_label=str(r["segment_label"]),
-            ice_score=round(float(r["ice_score"]), 2) if r["ice_score"] is not None else None,
-            tariff_risk_score=round(float(r["tariff_risk_score"]), 2),
-            tariff_risk_level=r["tariff_risk_level"],
-            monthly_kwh=round(float(r["monthly_kwh"]), 2),
-            potential_saving_kwh=round(float(r["potential_saving_kwh"]), 2),
-            potential_saving_cop=round(float(r["potential_saving_cop"]), 2),
-            coverage_status=str(r["coverage_status"]),
+            household_id=str(r.get("household_id") or ""),
+            segment=str(r.get("segment") or "sin_cobertura"),
+            segment_label=str(r.get("segment_label") or "Sin segmento"),
+            ice_score=round(float(r["ice_score"]), 2) if r.get("ice_score") is not None else None,
+            tariff_risk_score=round(
+                float(r["tariff_risk_score"] if r.get("tariff_risk_score") is not None else 0.0),
+                2,
+            ),
+            tariff_risk_level=r.get("tariff_risk_level") or "bajo",
+            monthly_kwh=round(
+                float(r["monthly_kwh"] if r.get("monthly_kwh") is not None else 0.0), 2
+            ),
+            potential_saving_kwh=round(
+                float(
+                    r["potential_saving_kwh"] if r.get("potential_saving_kwh") is not None else 0.0
+                ),
+                2,
+            ),
+            potential_saving_cop=round(
+                float(
+                    r["potential_saving_cop"] if r.get("potential_saving_cop") is not None else 0.0
+                ),
+                2,
+            ),
+            coverage_status=str(r.get("coverage_status") or "insufficient"),
         )
         for r in page_df.iter_rows(named=True)
     ]

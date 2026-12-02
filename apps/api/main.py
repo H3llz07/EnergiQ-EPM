@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from apps.api.config import settings
 from apps.api.routers import diagnostics, el_nino, exports, households, portfolio
+from apps.api.store import PrivacyModeError
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -37,9 +38,17 @@ def handle_missing_artifacts(_request: Request, _exc: FileNotFoundError) -> JSON
     )
 
 
-@app.exception_handler(PermissionError)
-def handle_privacy_block(_request: Request, exc: PermissionError) -> JSONResponse:
+@app.exception_handler(PrivacyModeError)
+def handle_privacy_block(_request: Request, exc: PrivacyModeError) -> JSONResponse:
     return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+
+@app.exception_handler(ValueError)
+def handle_invalid_artifact_value(_request: Request, _exc: ValueError) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Error interno al procesar los artefactos analíticos."},
+    )
 
 
 @app.exception_handler(json.JSONDecodeError)

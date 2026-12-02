@@ -11,12 +11,17 @@ router = APIRouter(tags=["diagnostics"])
 
 
 @router.get("/health", response_model=HealthResponse)
-def health_check() -> HealthResponse:
-    return HealthResponse(status="ok", version=settings.VERSION)
+def health_check(store: ArtifactStore = Depends(get_store)) -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        version=settings.VERSION,
+        artifacts_ready=store.has_artifacts(),
+    )
 
 
 @router.get("/api/diagnostics/data-status", response_model=DataStatusResponse)
 def get_data_status(store: ArtifactStore = Depends(get_store)) -> DataStatusResponse:
     store.assert_dataset_mode_allowed(settings.DATASET_MODE)
     metrics = store.load_audit_metrics()
-    return DataStatusResponse(**metrics)
+    default_hid = metrics.get("default_household_id") or store.get_default_household_id()
+    return DataStatusResponse(**{**metrics, "default_household_id": default_hid})
