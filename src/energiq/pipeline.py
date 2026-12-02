@@ -95,6 +95,8 @@ def run_full_pipeline(
         tariff_cop_per_kwh=cfg.el_nino.tariff_cop_per_kwh,
         notifications_df=notifications_df,
         open_arrears_df=open_arrears_df,
+        ami_lf=bundle.ami.frame,
+        peak_hours=tuple(cfg.el_nino.peak_hours),
     )
     tariff_risk_df = tariff_risk_res.scores
 

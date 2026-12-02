@@ -56,6 +56,13 @@ def test_full_pipeline_reproducible_and_drives_all_api_endpoints(
     assert pl.read_parquet(proc1 / ARTIFACT_FILES["households_ice"]).equals(
         pl.read_parquet(proc2 / ARTIFACT_FILES["households_ice"])
     )
+    hh_df = pl.read_parquet(proc1 / ARTIFACT_FILES["households_ice"])
+    assert "subsidy_share" in hh_df.columns
+    import json
+
+    pm_artifact = json.loads((proc1 / ARTIFACT_FILES["payment_model"]).read_text(encoding="utf-8"))
+    assert "model_benchmark" in pm_artifact
+    assert "model_family" in pm_artifact
 
     # Full API E2E check over pipeline-generated artifacts
     monkeypatch.setattr(settings, "DATA_PATH", proc1)

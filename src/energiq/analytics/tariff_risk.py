@@ -1,4 +1,4 @@
-"""Supervised delinquency probability (OOF-calibrated, lag-safe) and tariff risk axis."""
+"""Supervised delinquency probability (panel GroupKFold, monotonic benchmark) & tariff risk."""
 
 import json
 from dataclasses import dataclass, field
@@ -6,15 +6,22 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.linear_model import LogisticRegression
+from scipy.optimize import minimize
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
-from sklearn.model_selection import StratifiedKFold
-from sklearn.pipeline import Pipeline
+from sklearn.model_selection import GroupKFold, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
+
+from energiq.features.ami_features import compute_ami_features_until
 
 DEFAULT_TARIFF_COP_PER_KWH = 770.0
 MORA_DAYS_THRESHOLD = 5
+HIGH_RISK_THRESHOLD_PROB = 0.55
+HIGH_RISK_THRESHOLD_SCORE = 55.0
+
+MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
+    {"_bill_ratio", "_bill_trend", "_prior_overdue_norm", "peak_share"}
+)
 
 FEATURE_LABELS_ES: dict[str, str] = {
     "_prior_overdue_norm": "Historial de atraso en periodo previo",
@@ -22,11 +29,24 @@ FEATURE_LABELS_ES: dict[str, str] = {
     "volatility_cv": "Alta variabilidad diaria entre jornadas",
     "anomaly_rate": "Picos anómalos frecuentes frente a su patrón",
     "night_base_ratio": "Carga base nocturna sostenida",
-    "load_factor": "Baja uniformidad del perfil horario",
+    "load_factor": "Uniformidad del perfil horario",
     "_bill_ratio": "Peso elevado de la factura frente al grupo",
-    "_subsidy_share": "Alta sensibilidad a cambios de subsidio/tarifa",
+    "_subsidy_share": "Sensibilidad a cambios de subsidio/tarifa",
     "_bill_trend": "Crecimiento reciente en el valor facturado",
     "_notifications_norm": "Frecuencia de notificaciones de consumo/alerta",
+}
+
+PROTECTIVE_LABELS_ES: dict[str, str] = {
+    "_prior_overdue_norm": "Historial de pagos al día sin atrasos recientes",
+    "peak_share": "Bajo peso de consumo en ventana punta (18:00–21:00)",
+    "volatility_cv": "Estabilidad diaria consistente entre jornadas",
+    "anomaly_rate": "Baja tasa de picos anómalos horarios",
+    "night_base_ratio": "Carga base nocturna contenida",
+    "load_factor": "Alta uniformidad del perfil horario",
+    "_bill_ratio": "Factura moderada frente al promedio del grupo",
+    "_subsidy_share": "Baja dependencia relativa de subsidio tarifario",
+    "_bill_trend": "Facturación reciente estable o a la baja",
+    "_notifications_norm": "Sin acumulación de alertas de mora",
 }
 
 
@@ -37,11 +57,196 @@ class TariffRiskResult:
     model_artifact: dict[str, Any] = field(default_factory=dict)
 
 
+def _balanced_sample_weights(y: np.ndarray) -> np.ndarray:
+    n = float(len(y))
+    pos = max(1.0, float((y == 1).sum()))
+    neg = max(1.0, float((y == 0).sum()))
+    w_pos = n / (2.0 * pos)
+    w_neg = n / (2.0 * neg)
+    return np.where(y == 1, w_pos, w_neg)
+
+
+def _fit_monotone_platt(raw_scores: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+    """Fit Platt sigmoid p = 1 / (1 + exp(a * s + b)) enforcing a < 0 (non-decreasing in s)."""
+    s = np.asarray(raw_scores, dtype=np.float64)
+    y_f = np.asarray(y, dtype=np.float64)
+
+    def _loss_and_grad(params: np.ndarray) -> tuple[float, np.ndarray]:
+        a, b = float(params[0]), float(params[1])
+        z = np.clip(a * s + b, -40.0, 40.0)
+        # log(1 + exp(z)) - (1 - y) * z == logaddexp(0, z) - (1 - y) * z
+        loss = float(np.mean(np.logaddexp(0.0, z) - (1.0 - y_f) * z))
+        loss += 1e-4 * (a * a + b * b)
+        p_neg = 1.0 / (1.0 + np.exp(-z))  # exp(z) / (1 + exp(z))
+        err = p_neg - (1.0 - y_f)
+        grad_a = float(np.mean(err * s)) + 2e-4 * a
+        grad_b = float(np.mean(err)) + 2e-4 * b
+        return loss, np.array([grad_a, grad_b], dtype=np.float64)
+
+    res = minimize(
+        _loss_and_grad,
+        x0=np.array([-1.0, 0.0], dtype=np.float64),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=[(None, -1e-4), (None, None)],
+    )
+    return float(res.x[0]), float(res.x[1])
+
+
+def _fit_monotonic_logistic(
+    X: np.ndarray,
+    y: np.ndarray,
+    mono_flags: list[int],
+    reg_c: float = 0.5,
+) -> dict[str, Any]:
+    """Fit L2 logistic regression with non-negativity bounds on monotonic economic predictors."""
+    scaler = StandardScaler()
+    Z = scaler.fit_transform(X)
+    safe_scale = np.where(np.abs(scaler.scale_) > 1e-12, scaler.scale_, 1.0)
+    Z = (X - scaler.mean_) / safe_scale
+
+    n_samples, n_features = Z.shape
+    sample_w = _balanced_sample_weights(y)
+    y_f = y.astype(np.float64)
+    l2_alpha = 1.0 / max(1e-4, reg_c)
+
+    def _loss_and_grad(params: np.ndarray) -> tuple[float, np.ndarray]:
+        w = params[:n_features]
+        b = float(params[n_features])
+        logits = np.clip(Z @ w + b, -40.0, 40.0)
+        bce = np.sum(sample_w * (np.logaddexp(0.0, logits) - y_f * logits)) / max(1, n_samples)
+        loss = float(bce + 0.5 * l2_alpha * float(np.sum(w * w)) / max(1, n_samples))
+
+        probs = 1.0 / (1.0 + np.exp(-logits))
+        diff = sample_w * (probs - y_f) / max(1, n_samples)
+        grad_w = (Z.T @ diff) + (l2_alpha / max(1, n_samples)) * w
+        grad_b = float(np.sum(diff))
+        return loss, np.concatenate([grad_w, np.array([grad_b], dtype=np.float64)])
+
+    bounds: list[tuple[float | None, float | None]] = [
+        (0.0, None) if flag == 1 else (None, None) for flag in mono_flags
+    ]
+    bounds.append((None, None))
+
+    res = minimize(
+        _loss_and_grad,
+        x0=np.zeros(n_features + 1, dtype=np.float64),
+        jac=True,
+        method="L-BFGS-B",
+        bounds=bounds,
+        options={"maxiter": 500},
+    )
+    coef = res.x[:n_features]
+    intercept = float(res.x[n_features])
+    raw_logits = Z @ coef + intercept
+    cal_a, cal_b = _fit_monotone_platt(raw_logits, y)
+
+    return {
+        "scaler_mean": [float(v) for v in scaler.mean_],
+        "scaler_scale": [float(v) for v in safe_scale],
+        "coef": [float(v) for v in coef],
+        "intercept": intercept,
+        "calibrator_a": cal_a,
+        "calibrator_b": cal_b,
+    }
+
+
+def _serialize_hgb_fold(
+    est: HistGradientBoostingClassifier,
+    cal_a: float,
+    cal_b: float,
+) -> dict[str, Any]:
+    """Serialize sklearn HistGradientBoostingClassifier trees to pure JSON (zero pickle)."""
+    baseline = float(np.asarray(est._baseline_prediction, dtype=np.float64).ravel()[0])
+    trees: list[dict[str, Any]] = []
+    for stage in est._predictors:
+        nodes = stage[0].nodes
+        trees.append(
+            {
+                "is_leaf": [bool(v) for v in nodes["is_leaf"]],
+                "feature_idx": [int(v) for v in nodes["feature_idx"]],
+                "num_threshold": [float(v) for v in nodes["num_threshold"]],
+                "left": [int(v) for v in nodes["left"]],
+                "right": [int(v) for v in nodes["right"]],
+                "value": [float(v) for v in nodes["value"]],
+                "missing_go_to_left": [bool(v) for v in nodes["missing_go_to_left"]],
+            }
+        )
+    return {
+        "baseline_prediction": baseline,
+        "trees": trees,
+        "calibrator_a": float(cal_a),
+        "calibrator_b": float(cal_b),
+    }
+
+
+def _predict_hgb_fold_raw(hgb_fold: dict[str, Any], feature_matrix: np.ndarray) -> np.ndarray:
+    """Evaluate serialized HGB trees in pure vectorized NumPy."""
+    n = feature_matrix.shape[0]
+    raw = np.full(n, float(hgb_fold["baseline_prediction"]), dtype=np.float64)
+    row_idx = np.arange(n)
+
+    for tree in hgb_fold["trees"]:
+        is_leaf = np.asarray(tree["is_leaf"], dtype=bool)
+        feat_idx = np.asarray(tree["feature_idx"], dtype=np.int64)
+        thresh = np.asarray(tree["num_threshold"], dtype=np.float64)
+        left = np.asarray(tree["left"], dtype=np.int64)
+        right = np.asarray(tree["right"], dtype=np.int64)
+        value = np.asarray(tree["value"], dtype=np.float64)
+        missing_left = np.asarray(tree["missing_go_to_left"], dtype=bool)
+
+        node_idx = np.zeros(n, dtype=np.int64)
+        active = ~is_leaf[node_idx]
+        while np.any(active):
+            act_rows = row_idx[active]
+            act_nodes = node_idx[active]
+            vals = feature_matrix[act_rows, feat_idx[act_nodes]]
+            is_nan = np.isnan(vals)
+            go_left = np.where(is_nan, missing_left[act_nodes], vals <= thresh[act_nodes])
+            node_idx[active] = np.where(go_left, left[act_nodes], right[act_nodes])
+            active = ~is_leaf[node_idx]
+        raw += value[node_idx]
+    return raw
+
+
+def _fit_monotonic_hgb(
+    X: np.ndarray,
+    y: np.ndarray,
+    mono_flags: list[int],
+) -> tuple[HistGradientBoostingClassifier, dict[str, Any]]:
+    """Fit monotonic HistGradientBoostingClassifier + monotone Platt calibration."""
+    min_leaf = max(4, min(12, X.shape[0] // 8))
+    est = HistGradientBoostingClassifier(
+        max_depth=3,
+        max_iter=60,
+        min_samples_leaf=min_leaf,
+        l2_regularization=2.0,
+        monotonic_cst=mono_flags,
+        random_state=42,
+    )
+    sample_w = _balanced_sample_weights(y)
+    est.fit(X, y, sample_weight=sample_w)
+    raw_scores = est.decision_function(X)
+    cal_a, cal_b = _fit_monotone_platt(raw_scores, y)
+    return est, _serialize_hgb_fold(est, cal_a, cal_b)
+
+
 def predict_calibrated_probability(
     model_artifact: dict[str, Any],
     feature_matrix: np.ndarray,
 ) -> np.ndarray:
-    """Evaluate serialized CalibratedSigmoid ensemble using pure NumPy (zero pickle)."""
+    """Evaluate serialized monotonic Logistic or HGB ensemble using pure NumPy (zero pickle)."""
+    model_family = str(model_artifact.get("model_family") or "monotonic_logistic")
+    if model_family == "monotonic_hgb" and model_artifact.get("hgb_folds"):
+        hgb_probs: list[np.ndarray] = []
+        for fold in model_artifact["hgb_folds"]:
+            raw = _predict_hgb_fold_raw(fold, feature_matrix)
+            cal_a = float(fold["calibrator_a"])
+            cal_b = float(fold["calibrator_b"])
+            exponent = np.clip(cal_a * raw + cal_b, -50.0, 50.0)
+            hgb_probs.append(1.0 / (1.0 + np.exp(exponent)))
+        return np.clip(np.mean(np.vstack(hgb_probs), axis=0), 0.01, 0.99)
+
     fold_calibrators = model_artifact.get("fold_calibrators") or []
     if not fold_calibrators:
         return np.full(feature_matrix.shape[0], 0.15, dtype=np.float64)
@@ -65,44 +270,12 @@ def predict_calibrated_probability(
     return np.clip(mean_prob, 0.01, 0.99)
 
 
-def _export_calibrated_artifact(
-    calibrator: CalibratedClassifierCV,
-    feature_names: list[str],
-    bill_scale: float,
-    model_mode: str,
-) -> dict[str, Any]:
-    fold_calibrators: list[dict[str, Any]] = []
-    for cc in calibrator.calibrated_classifiers_:
-        est = cc.estimator
-        scaler = est.named_steps["scaler"]
-        clf = est.named_steps["clf"]
-        sig = cc.calibrators[0]
-        fold_calibrators.append(
-            {
-                "scaler_mean": [float(v) for v in scaler.mean_],
-                "scaler_scale": [float(v) for v in scaler.scale_],
-                "coef": [float(v) for v in clf.coef_[0]],
-                "intercept": float(clf.intercept_[0]),
-                "calibrator_a": float(sig.a_),
-                "calibrator_b": float(sig.b_),
-            }
-        )
-    return {
-        "supervised_model_used": True,
-        "model_name": "LogisticRegression + CalibratedSigmoid",
-        "model_mode": model_mode,
-        "feature_names": feature_names,
-        "bill_scale": float(bill_scale),
-        "fold_calibrators": fold_calibrators,
-    }
-
-
 def _aggregate_billing_leak_safe(
     billing_df: pl.DataFrame,
     base_ids: pl.DataFrame,
     tariff_cop_per_kwh: float,
-) -> tuple[pl.DataFrame, str]:
-    """Build target from last matured period and predictors strictly from t-1 when >=2 periods."""
+) -> tuple[pl.DataFrame, pl.DataFrame, str]:
+    """Build per-household current summary + matured cycle-lag panel strictly using <= t-1."""
     sorted_all = billing_df.with_columns(
         pl.col("bill_amount_cop").fill_null(0.0).cast(pl.Float64),
         pl.col("subsidy_cop").fill_null(0.0).cast(pl.Float64),
@@ -120,14 +293,13 @@ def _aggregate_billing_leak_safe(
         ).alias("_mora_interest_cop"),
     ).sort(["household_id", "billing_period"])
 
-    # Historical aggregates across non-cancelled cycles (current exposure & portfolio signals)
     all_hist = sorted_all.group_by("household_id").agg(
         pl.col("bill_amount_cop").last().alias("_latest_any_bill_cop"),
+        pl.col("subsidy_cop").last().alias("_latest_any_subsidy_cop"),
         pl.col("_reactive_surcharge_cop").sum().round(2).alias("reactive_surcharge_total_cop"),
         (pl.col("_mora_interest_cop") > 0.0).sum().cast(pl.Int64).alias("mora_interest_months"),
     )
 
-    # Restrict supervised target and lag calculation to matured cycles (date_expiration <= ref_date)
     if "is_matured" in sorted_all.columns:
         matured_only = sorted_all.filter(pl.col("is_matured").fill_null(True))
         sorted_bill = matured_only if not matured_only.is_empty() else sorted_all
@@ -139,11 +311,11 @@ def _aggregate_billing_leak_safe(
     use_lag = counts.height > 0 and (multi_count / counts.height) >= 0.5
     model_mode = "prospective_lag" if use_lag else "cross_sectional_fallback"
 
-    # Last matured period defines target delinquency; latest bill defines current exposure
     last_rows = (
         sorted_bill.group_by("household_id")
         .agg(
             pl.col("bill_amount_cop").last().alias("_last_matured_bill_cop"),
+            pl.col("bill_amount_cop").median().alias("_med_matured_bill_cop"),
             pl.col("days_overdue").last().alias("days_overdue"),
             pl.col("payment_status").last().alias("_last_status"),
             pl.col("subsidy_cop").last().alias("_last_subsidy"),
@@ -151,14 +323,20 @@ def _aggregate_billing_leak_safe(
         )
         .join(all_hist, on="household_id", how="left")
         .with_columns(
-            pl.coalesce([pl.col("_latest_any_bill_cop"), pl.col("_last_matured_bill_cop")]).alias(
-                "current_bill_cop"
+            pl.when(
+                pl.col("_latest_any_bill_cop").is_not_null()
+                & (pl.col("_latest_any_bill_cop") > 0.0)
             )
+            .then(pl.col("_latest_any_bill_cop"))
+            .otherwise(pl.col("_last_matured_bill_cop"))
+            .alias("current_bill_cop"),
+            pl.coalesce([pl.col("_latest_any_subsidy_cop"), pl.col("_last_subsidy")]).alias(
+                "_latest_subsidy"
+            ),
         )
     )
 
     if use_lag:
-        # Strictly exclude the target period (last matured row per household) from predictors
         numbered = sorted_bill.with_columns(
             pl.int_range(pl.len()).over("household_id").alias("_idx"),
             pl.len().over("household_id").alias("_total_n"),
@@ -166,23 +344,25 @@ def _aggregate_billing_leak_safe(
         prior_only = numbered.filter(pl.col("_idx") < (pl.col("_total_n") - 1))
         prior_agg = prior_only.group_by("household_id").agg(
             pl.col("bill_amount_cop").last().alias("_pred_bill"),
-            pl.col("bill_amount_cop").first().alias("_earliest_prior_bill"),
+            pl.col("bill_amount_cop").median().alias("_median_prior_bill"),
             pl.col("subsidy_cop").last().alias("_pred_subsidy"),
             pl.col("days_overdue").last().alias("_prior_days_overdue"),
         )
         merged = last_rows.join(prior_agg, on="household_id", how="left").with_columns(
             pl.coalesce([pl.col("_pred_bill"), pl.col("current_bill_cop")]).alias("_model_bill"),
-            pl.coalesce([pl.col("_pred_subsidy"), pl.col("_last_subsidy")]).alias("_model_subsidy"),
+            pl.coalesce([pl.col("_pred_subsidy"), pl.col("_latest_subsidy")]).alias(
+                "_model_subsidy"
+            ),
             pl.col("_prior_days_overdue").fill_null(0).alias("_prior_days"),
             pl.when(
-                pl.col("_earliest_prior_bill").is_not_null()
-                & (pl.col("_earliest_prior_bill") > 0.0)
-                & pl.col("_pred_bill").is_not_null()
+                pl.col("_median_prior_bill").is_not_null()
+                & (pl.col("_median_prior_bill") > 0.0)
+                & pl.col("current_bill_cop").is_not_null()
             )
             .then(
                 (
-                    (pl.col("_pred_bill") - pl.col("_earliest_prior_bill"))
-                    / pl.col("_earliest_prior_bill")
+                    (pl.col("current_bill_cop") - pl.col("_median_prior_bill"))
+                    / pl.col("_median_prior_bill")
                 ).clip(-0.5, 1.0)
             )
             .otherwise(0.0)
@@ -191,15 +371,21 @@ def _aggregate_billing_leak_safe(
     else:
         merged = last_rows.with_columns(
             pl.col("current_bill_cop").alias("_model_bill"),
-            pl.col("_last_subsidy").alias("_model_subsidy"),
+            pl.col("_latest_subsidy").alias("_model_subsidy"),
             pl.lit(0).cast(pl.Int64).alias("_prior_days"),
             pl.lit(0.0).alias("_bill_trend"),
         )
 
     merged = merged.with_columns(
+        pl.when((pl.col("current_bill_cop") + pl.col("_latest_subsidy")) > 0.0)
+        .then(pl.col("_latest_subsidy") / (pl.col("current_bill_cop") + pl.col("_latest_subsidy")))
+        .otherwise(0.0)
+        .clip(0.0, 1.0)
+        .alias("subsidy_share"),
         pl.when((pl.col("_model_bill") + pl.col("_model_subsidy")) > 0.0)
         .then(pl.col("_model_subsidy") / (pl.col("_model_bill") + pl.col("_model_subsidy")))
         .otherwise(0.0)
+        .clip(0.0, 1.0)
         .alias("_subsidy_share"),
         pl.when(
             (pl.col("days_overdue") > MORA_DAYS_THRESHOLD)
@@ -220,6 +406,7 @@ def _aggregate_billing_leak_safe(
             "current_bill_cop",
             "days_overdue",
             "_model_bill",
+            "subsidy_share",
             "_subsidy_share",
             "_bill_trend",
             "_target_mora",
@@ -239,14 +426,207 @@ def _aggregate_billing_leak_safe(
         .otherwise(pl.col("monthly_kwh") * tariff_cop_per_kwh)
         .alias("_model_bill"),
         pl.col("days_overdue").fill_null(0).cast(pl.Int64),
-        pl.col("_subsidy_share").fill_null(0.0),
+        pl.col("subsidy_share").fill_null(0.0).clip(0.0, 1.0),
+        pl.col("_subsidy_share").fill_null(0.0).clip(0.0, 1.0),
         pl.col("_bill_trend").fill_null(0.0),
         pl.col("_target_mora").fill_null(0).cast(pl.Int64),
         pl.col("_prior_overdue_norm").fill_null(0.0),
         pl.col("reactive_surcharge_total_cop").fill_null(0.0),
         pl.col("mora_interest_months").fill_null(0).cast(pl.Int64),
     )
-    return bill_agg, model_mode
+
+    # Panel table across all matured cycles >= 1 using strictly <= t-1 predictors
+    panel_df = (
+        sorted_bill.with_columns(
+            pl.col("days_overdue").shift(1).over("household_id").alias("_prev_days"),
+            pl.col("bill_amount_cop").shift(1).over("household_id").alias("_prev_bill"),
+            pl.col("subsidy_cop").shift(1).over("household_id").alias("_prev_sub"),
+            pl.col("bill_amount_cop")
+            .shift(1)
+            .rolling_median(window_size=12, min_samples=1)
+            .over("household_id")
+            .alias("_med_prev_bill"),
+            pl.int_range(pl.len()).over("household_id").alias("_cycle_idx"),
+        )
+        .filter(pl.col("_cycle_idx") >= 1)
+        .with_columns(
+            (pl.col("_prev_days").fill_null(0) / 30.0).clip(0.0, 1.0).alias("_prior_overdue_norm"),
+            pl.col("_prev_bill").fill_null(0.0).alias("_model_bill"),
+            pl.when(
+                (pl.col("_prev_bill").fill_null(0.0) + pl.col("_prev_sub").fill_null(0.0)) > 0.0
+            )
+            .then(
+                pl.col("_prev_sub").fill_null(0.0)
+                / (pl.col("_prev_bill").fill_null(0.0) + pl.col("_prev_sub").fill_null(0.0))
+            )
+            .otherwise(0.0)
+            .clip(0.0, 1.0)
+            .alias("_subsidy_share"),
+            pl.when(pl.col("_med_prev_bill").is_not_null() & (pl.col("_med_prev_bill") > 0.0))
+            .then(
+                (
+                    (pl.col("_prev_bill").fill_null(0.0) - pl.col("_med_prev_bill"))
+                    / pl.col("_med_prev_bill")
+                ).clip(-0.5, 1.0)
+            )
+            .otherwise(0.0)
+            .alias("_bill_trend"),
+            pl.when(
+                (pl.col("days_overdue") > MORA_DAYS_THRESHOLD)
+                | pl.col("payment_status")
+                .str.to_lowercase()
+                .is_in(["en_mora", "mora", "overdue", "vencido"])
+            )
+            .then(pl.lit(1))
+            .otherwise(pl.lit(0))
+            .cast(pl.Int64)
+            .alias("_target_mora"),
+        )
+        .select(
+            "household_id",
+            "billing_period",
+            "_model_bill",
+            "_subsidy_share",
+            "_bill_trend",
+            "_prior_overdue_norm",
+            "_target_mora",
+        )
+    )
+    return bill_agg, panel_df, model_mode
+
+
+def _prepare_panel_training_df(
+    panel_df: pl.DataFrame,
+    suff_df: pl.DataFrame,
+    bill_scale: float,
+    ami_lf: pl.LazyFrame | pl.DataFrame | None,
+    peak_hours: list[int] | tuple[int, ...],
+    extra_cols: list[str],
+) -> tuple[pl.DataFrame, str]:
+    """Attach lag-safe AMI features (`timestamp < billing_period`) to panel cycles."""
+    suff_ids = suff_df.select(["household_id", "_notifications_norm"])
+    panel = panel_df.join(suff_ids, on="household_id", how="inner").with_columns(
+        (pl.col("_model_bill") / bill_scale).clip(0.0, 2.0).alias("_bill_ratio")
+    )
+    if panel.is_empty():
+        return panel, "prospective_lag"
+
+    if ami_lf is not None:
+        cutoffs = panel.select("household_id", pl.col("billing_period").alias("cycle_date"))
+        ami_until = compute_ami_features_until(ami_lf, cutoffs, peak_hours=peak_hours)
+        text = pl.col("billing_period").cast(pl.String).str.strip_chars()
+        panel = (
+            panel.with_columns(
+                pl.coalesce(
+                    [
+                        text.str.to_datetime(strict=False),
+                        text.str.to_date("%Y-%m-%d", strict=False).cast(pl.Datetime("us")),
+                    ]
+                ).alias("cycle_date")
+            )
+            .join(ami_until, on=["household_id", "cycle_date"], how="left")
+            .drop("cycle_date")
+        )
+    else:
+        static_cols = [c for c in extra_cols if c in suff_df.columns]
+        if static_cols:
+            panel = panel.join(
+                suff_df.select(["household_id", *static_cols]), on="household_id", how="left"
+            )
+
+    n_unique_hh = panel["household_id"].n_unique()
+    mode = (
+        "panel_oof_groupkfold" if (panel.height >= 24 and n_unique_hh >= 5) else "prospective_lag"
+    )
+    return panel, mode
+
+
+def _build_signed_attributions(
+    feature_names: list[str],
+    X_live: np.ndarray,
+    model_artifact: dict[str, Any],
+    open_arrears_boost: np.ndarray,
+) -> list[str]:
+    """Compute signed per-household local attributions from the winning ensemble."""
+    n_rows, n_feats = X_live.shape
+    model_family = str(model_artifact.get("model_family") or "monotonic_logistic")
+    contribs = np.zeros((n_rows, n_feats), dtype=np.float64)
+
+    if model_family == "monotonic_hgb" and model_artifact.get("hgb_folds"):
+        medians = np.asarray(
+            [float(model_artifact.get("feature_medians", {}).get(f, 0.0)) for f in feature_names],
+            dtype=np.float64,
+        )
+        base_p = predict_calibrated_probability(model_artifact, X_live)
+        for j in range(n_feats):
+            X_cf = X_live.copy()
+            X_cf[:, j] = medians[j]
+            cf_p = predict_calibrated_probability(model_artifact, X_cf)
+            contribs[:, j] = base_p - cf_p
+    else:
+        fold_cals = model_artifact.get("fold_calibrators") or []
+        if fold_cals:
+            acc = np.zeros((n_rows, n_feats), dtype=np.float64)
+            for fold in fold_cals:
+                mean = np.asarray(fold["scaler_mean"], dtype=np.float64)
+                scale = np.asarray(fold["scaler_scale"], dtype=np.float64)
+                coef = np.asarray(fold["coef"], dtype=np.float64)
+                cal_a = float(fold["calibrator_a"])
+                safe_scale = np.where(np.abs(scale) > 1e-12, scale, 1.0)
+                # Positive cal_a is negative -> -cal_a > 0 so positive contribution increases risk
+                acc += ((X_live - mean) / safe_scale) * coef[None, :] * max(0.25, -cal_a) * 0.25
+            contribs = acc / len(fold_cals)
+
+    if "_prior_overdue_norm" in feature_names:
+        idx_od = feature_names.index("_prior_overdue_norm")
+        contribs[:, idx_od] = np.where(
+            open_arrears_boost > 0.0,
+            np.maximum(contribs[:, idx_od], open_arrears_boost),
+            contribs[:, idx_od],
+        )
+
+    driver_jsons: list[str] = []
+    for row_idx in range(n_rows):
+        row_c = contribs[row_idx]
+        order = np.argsort(-np.abs(row_c))
+        entries: list[dict[str, Any]] = []
+        for j in order:
+            val = float(row_c[j])
+            if abs(val) < 0.005:
+                continue
+            fname = feature_names[j]
+            direction = "increases_risk" if val > 0 else "reduces_risk"
+            label = (
+                FEATURE_LABELS_ES.get(fname, fname)
+                if val > 0
+                else PROTECTIVE_LABELS_ES.get(fname, FEATURE_LABELS_ES.get(fname, fname))
+            )
+            entries.append(
+                {
+                    "feature": fname,
+                    "label": label,
+                    "contribution": round(val, 4),
+                    "direction": direction,
+                }
+            )
+            if len(entries) >= 4:
+                break
+
+        if not entries and len(order) > 0:
+            j0 = int(order[0])
+            fname = feature_names[j0]
+            val0 = float(row_c[j0])
+            direction0 = "increases_risk" if val0 >= 0 else "reduces_risk"
+            entries.append(
+                {
+                    "feature": fname,
+                    "label": FEATURE_LABELS_ES.get(fname, fname),
+                    "contribution": round(val0, 4),
+                    "direction": direction0,
+                }
+            )
+        driver_jsons.append(json.dumps(entries, ensure_ascii=False))
+    return driver_jsons
 
 
 def evaluate_supervised_tariff_risk(
@@ -256,8 +636,10 @@ def evaluate_supervised_tariff_risk(
     tariff_cop_per_kwh: float = DEFAULT_TARIFF_COP_PER_KWH,
     notifications_df: pl.DataFrame | None = None,
     open_arrears_df: pl.DataFrame | None = None,
+    ami_lf: pl.LazyFrame | pl.DataFrame | None = None,
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
 ) -> TariffRiskResult:
-    """Estimate OOF-calibrated delinquency probability + separate tariff exposure index."""
+    """Estimate OOF-calibrated delinquency probability (GroupKFold benchmark) + tariff exposure."""
     extra_cols = [
         c
         for c in (
@@ -279,12 +661,14 @@ def evaluate_supervised_tariff_risk(
     else:
         base_ids = base_ids.with_columns(pl.lit(0.0).alias("_notifications_norm"))
 
+    panel_df = pl.DataFrame()
     if billing_df is None or billing_df.is_empty():
         model_mode = "cross_sectional_fallback"
         bill_agg = base_ids.with_columns(
             (pl.col("monthly_kwh") * tariff_cop_per_kwh).alias("current_bill_cop"),
             (pl.col("monthly_kwh") * tariff_cop_per_kwh).alias("_model_bill"),
             pl.lit(0).cast(pl.Int64).alias("days_overdue"),
+            pl.lit(0.0).alias("subsidy_share"),
             pl.lit(0.0).alias("_subsidy_share"),
             pl.lit(0.0).alias("_bill_trend"),
             pl.lit(0).cast(pl.Int64).alias("_target_mora"),
@@ -293,11 +677,11 @@ def evaluate_supervised_tariff_risk(
             pl.lit(0).cast(pl.Int64).alias("mora_interest_months"),
         )
     else:
-        bill_agg, model_mode = _aggregate_billing_leak_safe(
+        bill_agg, panel_df, model_mode = _aggregate_billing_leak_safe(
             billing_df, base_ids, tariff_cop_per_kwh
         )
 
-    # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) strictly for exposure reporting
+    # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) strictly for live exposure
     if open_arrears_df is not None and not open_arrears_df.is_empty():
         bill_agg = bill_agg.join(
             open_arrears_df.select(["household_id", "open_arrears_count", "open_arrears_max_days"]),
@@ -316,23 +700,29 @@ def evaluate_supervised_tariff_risk(
     bill_agg = bill_agg.with_columns(
         pl.max_horizontal(pl.col("days_overdue"), pl.col("open_arrears_max_days"))
         .cast(pl.Int64)
-        .alias("days_overdue")
+        .alias("days_overdue"),
+    ).with_columns(
+        pl.max_horizontal(
+            pl.col("_prior_overdue_norm"),
+            (pl.col("days_overdue") / 30.0).clip(0.0, 1.0),
+        ).alias("_live_overdue_norm")
     )
 
     bill_p90 = float(bill_agg["current_bill_cop"].quantile(0.90) or 300_000.0)
     bill_scale = max(bill_p90, 100_000.0)
 
     enriched = bill_agg.with_columns(
-        (pl.col("_model_bill") / bill_scale).clip(0.0, 2.0).alias("_bill_ratio"),
+        (pl.col("current_bill_cop") / bill_scale).clip(0.0, 2.0).alias("_bill_ratio"),
         (pl.col("current_bill_cop") / bill_scale).clip(0.0, 2.0).alias("_current_bill_ratio"),
         pl.when(pl.col("coverage_status") != "sufficient")
         .then(0.0)
         .otherwise(
             (
-                35.0 * (pl.col("current_bill_cop") / bill_scale).clip(0.0, 1.0)
-                + 25.0 * pl.col("_subsidy_share").clip(0.0, 1.0)
-                + 20.0 * (pl.col("peak_share").fill_null(0.0) * 2.0).clip(0.0, 1.0)
+                32.0 * (pl.col("current_bill_cop") / bill_scale).clip(0.0, 1.0)
+                + 23.0 * pl.col("subsidy_share").clip(0.0, 1.0)
+                + 18.0 * (pl.col("peak_share").fill_null(0.0) * 2.0).clip(0.0, 1.0)
                 + 20.0 * (pl.col("days_overdue") / 30.0).clip(0.0, 1.0)
+                + 7.0 * (pl.col("open_arrears_count") / 3.0).clip(0.0, 1.0)
             ).clip(0.0, 100.0)
         )
         .round(2)
@@ -366,99 +756,178 @@ def evaluate_supervised_tariff_risk(
         "pr_auc": None,
         "brier_score": None,
         "top_features": [],
+        "model_benchmark": [],
     }
     model_artifact: dict[str, Any] = {
         "supervised_model_used": False,
+        "model_family": "monotonic_logistic",
         "model_mode": model_mode,
         "feature_names": candidate_features,
         "bill_scale": float(bill_scale),
         "fold_calibrators": [],
+        "hgb_folds": [],
+        "model_benchmark": [],
+        "feature_medians": {},
     }
 
     prob_df: pl.DataFrame | None = None
 
-    if suff_df.height >= 12 and candidate_features:
-        y = suff_df["_target_mora"].to_numpy()
+    # Build panel training table when multi-period billing exists
+    train_df = suff_df
+    use_group_cv = False
+    if model_mode == "prospective_lag" and not panel_df.is_empty() and not suff_df.is_empty():
+        panel_ready, resolved_mode = _prepare_panel_training_df(
+            panel_df=panel_df,
+            suff_df=suff_df,
+            bill_scale=bill_scale,
+            ami_lf=ami_lf,
+            peak_hours=peak_hours,
+            extra_cols=extra_cols,
+        )
+        if panel_ready.height >= 16:
+            train_df = panel_ready
+            model_mode = resolved_mode
+            use_group_cv = resolved_mode == "panel_oof_groupkfold"
+
+    if train_df.height >= 12 and candidate_features:
+        y = train_df["_target_mora"].to_numpy()
         pos_count = int((y == 1).sum())
         neg_count = int((y == 0).sum())
         min_class = min(pos_count, neg_count)
         if min_class >= 4:
             X = np.nan_to_num(
-                suff_df.select(candidate_features).fill_null(0.0).to_numpy().astype(np.float64),
+                train_df.select(candidate_features).fill_null(0.0).to_numpy().astype(np.float64),
                 nan=0.0,
             )
-            n_folds = int(min(5, min_class))
-            cv = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=42)
+            mono_flags = [
+                1 if fname in MONOTONIC_INCREASING_FEATURES else 0 for fname in candidate_features
+            ]
 
-            def _make_base_pipe() -> Pipeline:
-                return Pipeline(
-                    [
-                        ("scaler", StandardScaler()),
-                        (
-                            "clf",
-                            LogisticRegression(
-                                C=0.8,
-                                class_weight="balanced",
-                                max_iter=500,
-                                random_state=42,
-                            ),
-                        ),
-                    ]
+            groups = train_df["household_id"].to_numpy()
+            n_unique_groups = len(set(groups.tolist()))
+            if use_group_cv and n_unique_groups >= 5:
+                n_folds = min(5, n_unique_groups)
+                splits = list(GroupKFold(n_splits=n_folds).split(X, y, groups))
+            else:
+                n_folds = int(min(5, min_class))
+                splits = list(
+                    StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=42).split(X, y)
                 )
 
-            # Out-of-fold calibrated predictions (eliminates in-sample optimism)
-            oof_cal_probs = np.zeros(suff_df.height, dtype=np.float64)
-            for train_idx, val_idx in cv.split(X, y):
+            oof_lr = np.zeros(train_df.height, dtype=np.float64)
+            oof_hgb = np.zeros(train_df.height, dtype=np.float64)
+            lr_folds: list[dict[str, Any]] = []
+            hgb_folds: list[dict[str, Any]] = []
+
+            for train_idx, val_idx in splits:
                 y_tr = y[train_idx]
                 tr_min = int(min((y_tr == 1).sum(), (y_tr == 0).sum()))
-                if tr_min >= 3:
-                    inner_cv = int(min(3, tr_min))
-                    fold_cal = CalibratedClassifierCV(
-                        estimator=_make_base_pipe(),
-                        method="sigmoid",
-                        cv=inner_cv,
-                    )
-                    fold_cal.fit(X[train_idx], y_tr)
-                    oof_cal_probs[val_idx] = fold_cal.predict_proba(X[val_idx])[:, 1]
-                else:
-                    fold_pipe = _make_base_pipe().fit(X[train_idx], y_tr)
-                    oof_cal_probs[val_idx] = fold_pipe.predict_proba(X[val_idx])[:, 1]
+                if tr_min < 2:
+                    fallback_p = float(y_tr.mean())
+                    oof_lr[val_idx] = fallback_p
+                    oof_hgb[val_idx] = fallback_p
+                    continue
 
-            oof_cal_probs = np.clip(oof_cal_probs, 0.01, 0.99)
+                lr_fold = _fit_monotonic_logistic(X[train_idx], y_tr, mono_flags, reg_c=0.5)
+                lr_folds.append(lr_fold)
+                oof_lr[val_idx] = predict_calibrated_probability(
+                    {"model_family": "monotonic_logistic", "fold_calibrators": [lr_fold]},
+                    X[val_idx],
+                )
 
-            # Final calibrated ensemble exported cleanly as JSON for counterfactual simulators
-            final_cal = CalibratedClassifierCV(
-                estimator=_make_base_pipe(),
-                method="sigmoid",
-                cv=n_folds,
+                _, hgb_fold = _fit_monotonic_hgb(X[train_idx], y_tr, mono_flags)
+                hgb_folds.append(hgb_fold)
+                oof_hgb[val_idx] = predict_calibrated_probability(
+                    {"model_family": "monotonic_hgb", "hgb_folds": [hgb_fold]},
+                    X[val_idx],
+                )
+
+            if not lr_folds:
+                lr_folds.append(_fit_monotonic_logistic(X, y, mono_flags, reg_c=0.5))
+            if not hgb_folds:
+                _, hgb_single = _fit_monotonic_hgb(X, y, mono_flags)
+                hgb_folds.append(hgb_single)
+
+            oof_lr = np.clip(oof_lr, 0.01, 0.99)
+            oof_hgb = np.clip(oof_hgb, 0.01, 0.99)
+
+            lr_metrics = {
+                "model_name": "LogisticRegression (L2 monotónica + CalibratedSigmoid)",
+                "roc_auc": round(float(roc_auc_score(y, oof_lr)), 4),
+                "pr_auc": round(float(average_precision_score(y, oof_lr)), 4),
+                "brier_score": round(float(brier_score_loss(y, oof_lr)), 4),
+            }
+            hgb_metrics = {
+                "model_name": "HistGradientBoostingClassifier (monotónico + CalibratedSigmoid)",
+                "roc_auc": round(float(roc_auc_score(y, oof_hgb)), 4),
+                "pr_auc": round(float(average_precision_score(y, oof_hgb)), 4),
+                "brier_score": round(float(brier_score_loss(y, oof_hgb)), 4),
+            }
+
+            # Select winner by lowest Brier score (tie-break by highest PR-AUC)
+            lr_wins = (lr_metrics["brier_score"], -lr_metrics["pr_auc"]) <= (
+                hgb_metrics["brier_score"],
+                -hgb_metrics["pr_auc"],
             )
-            final_cal.fit(X, y)
-            model_artifact = _export_calibrated_artifact(
-                final_cal, candidate_features, bill_scale=bill_scale, model_mode=model_mode
-            )
+            winner_family = "monotonic_logistic" if lr_wins else "monotonic_hgb"
+            winner_metrics = lr_metrics if lr_wins else hgb_metrics
+            model_benchmark = [
+                {**lr_metrics, "selected": bool(lr_wins)},
+                {**hgb_metrics, "selected": bool(not lr_wins)},
+            ]
 
-            # Single standardized pipe for directional driver explanations
-            explain_pipe = _make_base_pipe().fit(X, y)
-            scaler: StandardScaler = explain_pipe.named_steps["scaler"]
-            clf: LogisticRegression = explain_pipe.named_steps["clf"]
-            z_mat = scaler.transform(X)
-            coefs = clf.coef_[0]
-            contribs_mat = z_mat * coefs[None, :]
+            feature_medians = {
+                fname: round(float(np.median(X[:, idx])), 6)
+                for idx, fname in enumerate(candidate_features)
+            }
 
-            ranked_global = sorted(
-                zip(candidate_features, np.abs(coefs), strict=True),
-                key=lambda pair: pair[1],
-                reverse=True,
-            )
+            model_artifact = {
+                "supervised_model_used": True,
+                "model_family": winner_family,
+                "model_name": winner_metrics["model_name"],
+                "model_mode": model_mode,
+                "feature_names": candidate_features,
+                "bill_scale": float(bill_scale),
+                "feature_medians": feature_medians,
+                "fold_calibrators": lr_folds if winner_family == "monotonic_logistic" else [],
+                "hgb_folds": hgb_folds if winner_family == "monotonic_hgb" else [],
+                "model_benchmark": model_benchmark,
+            }
+
+            # Global feature importance from winning family (abs coef or OOF permutation drop)
+            if winner_family == "monotonic_logistic":
+                mean_abs_coefs = np.mean(
+                    [np.abs(np.asarray(f["coef"], dtype=np.float64)) for f in lr_folds], axis=0
+                )
+                ranked_global = sorted(
+                    zip(candidate_features, mean_abs_coefs, strict=True),
+                    key=lambda pair: float(pair[1]),
+                    reverse=True,
+                )
+            else:
+                base_brier = float(brier_score_loss(y, oof_hgb))
+                rng = np.random.default_rng(42)
+                importances: list[float] = []
+                for j in range(len(candidate_features)):
+                    X_perm = X.copy()
+                    X_perm[:, j] = rng.permutation(X_perm[:, j])
+                    p_perm = predict_calibrated_probability(model_artifact, X_perm)
+                    importances.append(max(0.0, float(brier_score_loss(y, p_perm)) - base_brier))
+                ranked_global = sorted(
+                    zip(candidate_features, importances, strict=True),
+                    key=lambda pair: float(pair[1]),
+                    reverse=True,
+                )
+
             model_metrics = {
                 "supervised_model_used": True,
-                "model_name": "LogisticRegression + CalibratedSigmoid",
+                "model_name": winner_metrics["model_name"],
                 "model_mode": model_mode,
                 "cv_folds": n_folds,
-                "positive_rate": round(float(pos_count / suff_df.height), 4),
-                "roc_auc": round(float(roc_auc_score(y, oof_cal_probs)), 4),
-                "pr_auc": round(float(average_precision_score(y, oof_cal_probs)), 4),
-                "brier_score": round(float(brier_score_loss(y, oof_cal_probs)), 4),
+                "positive_rate": round(float(pos_count / train_df.height), 4),
+                "roc_auc": winner_metrics["roc_auc"],
+                "pr_auc": winner_metrics["pr_auc"],
+                "brier_score": winner_metrics["brier_score"],
                 "top_features": [
                     {
                         "feature": f,
@@ -467,29 +936,47 @@ def evaluate_supervised_tariff_risk(
                     }
                     for f, w in ranked_global[:4]
                 ],
+                "model_benchmark": model_benchmark,
             }
 
-            top_orders = np.argsort(-contribs_mat, axis=1)
-            driver_jsons: list[str] = []
-            for row_idx in range(suff_df.height):
-                order = top_orders[row_idx]
-                pos = [
-                    FEATURE_LABELS_ES.get(candidate_features[j], candidate_features[j])
-                    for j in order
-                    if contribs_mat[row_idx, j] > 0.05
-                ][:3]
-                if not pos and len(order) > 0:
-                    pos = [
-                        FEATURE_LABELS_ES.get(
-                            candidate_features[order[0]], candidate_features[order[0]]
-                        )
-                    ]
-                driver_jsons.append(json.dumps(pos, ensure_ascii=False))
+            # Score live household snapshot with active open arrears consistency
+            live_select_cols = [
+                "_live_overdue_norm" if fname == "_prior_overdue_norm" else fname
+                for fname in candidate_features
+            ]
+            X_live = np.nan_to_num(
+                suff_df.select(live_select_cols).fill_null(0.0).to_numpy().astype(np.float64),
+                nan=0.0,
+            )
+            live_probs = predict_calibrated_probability(model_artifact, X_live)
+
+            oa_count = suff_df["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
+            oa_days = suff_df["open_arrears_max_days"].fill_null(0).to_numpy().astype(np.float64)
+            has_active_arrears = (oa_count > 0) & (oa_days > MORA_DAYS_THRESHOLD)
+            arrears_floor = np.where(
+                has_active_arrears,
+                np.minimum(
+                    0.95,
+                    0.42
+                    + 0.08 * np.minimum(oa_count, 4.0)
+                    + 0.12 * np.minimum(oa_days / 180.0, 1.5),
+                ),
+                0.0,
+            )
+            adjusted_probs = np.clip(np.maximum(live_probs, arrears_floor), 0.01, 0.99)
+            open_arrears_boost = np.maximum(0.0, arrears_floor - live_probs)
+
+            driver_jsons = _build_signed_attributions(
+                feature_names=candidate_features,
+                X_live=X_live,
+                model_artifact=model_artifact,
+                open_arrears_boost=open_arrears_boost,
+            )
 
             prob_df = pl.DataFrame(
                 {
                     "household_id": suff_df["household_id"],
-                    "_oof_prob": np.round(oof_cal_probs, 4),
+                    "_oof_prob": np.round(adjusted_probs, 4),
                     "_ml_drivers_json": driver_jsons,
                 }
             )
@@ -503,10 +990,26 @@ def evaluate_supervised_tariff_risk(
         )
 
     fallback_drivers = json.dumps(
-        ["Comportamiento de pago estable dentro del rango esperado"], ensure_ascii=False
+        [
+            {
+                "feature": "payment_behavior",
+                "label": "Comportamiento de pago estable dentro del rango esperado",
+                "contribution": -0.05,
+                "direction": "reduces_risk",
+            }
+        ],
+        ensure_ascii=False,
     )
     insuff_drivers = json.dumps(
-        ["Cobertura horaria insuficiente (<72h o consumo cero)"], ensure_ascii=False
+        [
+            {
+                "feature": "coverage_status",
+                "label": "Cobertura horaria insuficiente (<72h o consumo cero)",
+                "contribution": 0.0,
+                "direction": "reduces_risk",
+            }
+        ],
+        ensure_ascii=False,
     )
 
     scores = (
@@ -531,7 +1034,7 @@ def evaluate_supervised_tariff_risk(
             .alias("tariff_risk_score"),
         )
         .with_columns(
-            pl.when(pl.col("tariff_risk_score") >= 55.0)
+            pl.when(pl.col("tariff_risk_score") >= HIGH_RISK_THRESHOLD_SCORE)
             .then(pl.lit("alto"))
             .when(pl.col("tariff_risk_score") >= 28.0)
             .then(pl.lit("medio"))
@@ -543,13 +1046,32 @@ def evaluate_supervised_tariff_risk(
             .then(pl.col("_ml_drivers_json"))
             .when(pl.col("days_overdue") > 0)
             .then(
-                pl.lit(json.dumps(["Registro de días en mora en facturación"], ensure_ascii=False))
+                pl.lit(
+                    json.dumps(
+                        [
+                            {
+                                "feature": "_prior_overdue_norm",
+                                "label": "Registro de días en mora en facturación",
+                                "contribution": 0.25,
+                                "direction": "increases_risk",
+                            }
+                        ],
+                        ensure_ascii=False,
+                    )
+                )
             )
-            .when(pl.col("_subsidy_share") >= 0.20)
+            .when(pl.col("subsidy_share") >= 0.20)
             .then(
                 pl.lit(
                     json.dumps(
-                        ["Alta sensibilidad ante ajustes de subsidio o tarifa"],
+                        [
+                            {
+                                "feature": "_subsidy_share",
+                                "label": "Alta sensibilidad ante ajustes de subsidio o tarifa",
+                                "contribution": 0.15,
+                                "direction": "increases_risk",
+                            }
+                        ],
                         ensure_ascii=False,
                     )
                 )
@@ -563,6 +1085,7 @@ def evaluate_supervised_tariff_risk(
             "days_overdue",
             "open_arrears_count",
             "open_arrears_max_days",
+            pl.col("subsidy_share").round(4),
             pl.col("reactive_surcharge_total_cop").round(2),
             "mora_interest_months",
             "tariff_risk_score",
@@ -588,6 +1111,8 @@ def compute_tariff_risk(
     tariff_cop_per_kwh: float = DEFAULT_TARIFF_COP_PER_KWH,
     notifications_df: pl.DataFrame | None = None,
     open_arrears_df: pl.DataFrame | None = None,
+    ami_lf: pl.LazyFrame | pl.DataFrame | None = None,
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
 ) -> pl.DataFrame:
     """Compute separate supervised delinquency probability and tariff exposure per household."""
     return evaluate_supervised_tariff_risk(
@@ -597,4 +1122,6 @@ def compute_tariff_risk(
         tariff_cop_per_kwh=tariff_cop_per_kwh,
         notifications_df=notifications_df,
         open_arrears_df=open_arrears_df,
+        ami_lf=ami_lf,
+        peak_hours=peak_hours,
     ).scores
