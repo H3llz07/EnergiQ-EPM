@@ -26,6 +26,11 @@ const CREG_BAND_META: Record<
   string,
   { badgeText: string; badgeClass: string; boxClass: string }
 > = {
+  credito_lt_90: {
+    badgeText: "Banda <90% · Zona de incentivo",
+    badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",
+    boxClass: "border-[#CBE5D6] bg-epm-tint/40",
+  },
   incentivo_lt_90: {
     badgeText: "Banda <90% · Zona de incentivo",
     badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",

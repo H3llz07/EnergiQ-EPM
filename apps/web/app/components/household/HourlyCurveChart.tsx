@@ -20,10 +20,13 @@ import { formatDec1, formatDec2, formatInt } from "~/lib/format";
 import { shouldAnimateCharts } from "~/lib/motion";
 
 const PEAK_REGIME_LABELS: Record<string, string> = {
-  diurno: "Diurno",
-  punta_sin: "En punta SIN",
-  nocturno: "Nocturno",
   madrugada: "Madrugada",
+  manana: "Mañana",
+  tarde: "Tarde",
+  punta_sin: "En punta SIN",
+  noche_tardia: "Noche tardía",
+  diurno: "Diurno",
+  nocturno: "Nocturno",
 };
 
 interface HourlyCurveChartProps {

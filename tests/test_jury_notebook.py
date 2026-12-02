@@ -11,17 +11,17 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTEBOOK_PATH = ROOT / "notebooks" / "energiq_reproducible.ipynb"
 
 
-def test_notebook_structure_eight_phases_and_clean_git_state() -> None:
+def test_notebook_structure_nine_phases_and_clean_git_state() -> None:
     assert NOTEBOOK_PATH.exists(), f"Missing notebook at {NOTEBOOK_PATH}"
     raw = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
     nb = nbformat.reads(json.dumps(raw), as_version=4)
 
     markdown_text = "\n".join(cell.source for cell in nb.cells if cell.cell_type == "markdown")
-    for phase_idx in range(9):
+    for phase_idx in range(10):
         assert f"Fase {phase_idx}" in markdown_text, f"Missing Fase {phase_idx} heading"
 
     code_cells = [cell for cell in nb.cells if cell.cell_type == "code"]
-    assert len(code_cells) >= 9
+    assert len(code_cells) >= 10
 
     for idx, cell in enumerate(code_cells):
         assert cell.get("outputs", []) == [], f"Code cell {idx} must have empty outputs in Git"
@@ -60,7 +60,7 @@ def test_notebook_strict_epm_mode_fails_without_allow_demo(
         )
 
 
-def test_notebook_smoke_execution_produces_seven_charts_and_html_export(
+def test_notebook_smoke_execution_produces_eight_charts_and_html_export(
     tmp_path: Path,
 ) -> None:
     raw_smoke = tmp_path / "raw_smoke"
@@ -92,7 +92,7 @@ def test_notebook_smoke_execution_produces_seven_charts_and_html_export(
         for out in cell.get("outputs", [])
         if "data" in out and "image/png" in out["data"]
     )
-    assert png_count >= 7, f"Expected at least 7 rendered PNG charts, got {png_count}"
+    assert png_count >= 8, f"Expected at least 8 rendered PNG charts, got {png_count}"
 
     for csv_name in ("tabla_ice_hogares.csv", "escenarios_el_nino.csv", "portafolio.csv"):
         csv_path = outputs_dir / csv_name
@@ -101,7 +101,8 @@ def test_notebook_smoke_execution_produces_seven_charts_and_html_export(
 
     html_text = html_report_path.read_text(encoding="utf-8")
     assert "data:image/png;base64," in html_text
-    assert "Fase 8" in html_text
+    assert "Fase 9" in html_text
+    assert "IPMVP" in html_text
     assert "Paridad BH-FDR Notebook vs. audit_metrics.json: OK (100%)" in html_text
 
     # Ensure source notebook in repo remained untouched (zero outputs)
