@@ -12,7 +12,9 @@ import {
   Sun,
   Zap,
 } from "lucide-react";
+import { m } from "motion/react";
 import { Link } from "react-router";
+import { EASE_EXECUTIVE, shouldAnimateCharts } from "~/lib/motion";
 import {
   Area,
   AreaChart,
@@ -153,7 +155,6 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
             </button>
             <Link
               to="/ingresar"
-              viewTransition
               className="inline-flex items-center gap-1.5 ps-4 pe-3.5 py-2 rounded-full bg-epm-primary text-white text-sm font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
             >
               <span>Explorar plataforma</span>
@@ -168,25 +169,44 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
             <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
               <div className="lg:col-span-6 space-y-6">
-                <div className="hero-stagger-1 inline-flex items-center gap-2 rounded-full border border-border-epm bg-canvas px-3.5 py-1.5 text-xs font-semibold text-epm-deep">
+                <m.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.35, ease: EASE_EXECUTIVE }}
+                  className="inline-flex items-center gap-2 rounded-full border border-border-epm bg-canvas px-3.5 py-1.5 text-xs font-semibold text-epm-deep"
+                >
                   <Zap className="size-3.5 text-epm-brand" strokeWidth={2} aria-hidden="true" />
                   <span>Hackatón Innóvate Grupo EPM 2026</span>
-                </div>
+                </m.div>
 
-                <h1 className="hero-stagger-1 text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold text-ink leading-[1.12]">
+                <m.h1
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.05, ease: EASE_EXECUTIVE }}
+                  className="font-editorial text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold text-ink leading-[1.12]"
+                >
                   Del medidor horario AMI a decisiones concretas para EPM y cada hogar
-                </h1>
+                </m.h1>
 
-                <p className="hero-stagger-2 text-base sm:text-[17px] text-ink-muted leading-relaxed max-w-[56ch]">
+                <m.p
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.1, ease: EASE_EXECUTIVE }}
+                  className="text-base sm:text-[17px] text-ink-muted leading-relaxed max-w-[56ch]"
+                >
                   EnergiQ convierte lecturas horarias residenciales en un índice explicable,
                   simulación de flexibilidad ante El Niño y recomendaciones en kWh y COP que
                   protegen a los hogares más expuestos.
-                </p>
+                </m.p>
 
-                <div className="hero-stagger-3 flex flex-wrap items-center gap-3 pt-1">
+                <m.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.15, ease: EASE_EXECUTIVE }}
+                  className="flex flex-wrap items-center gap-3 pt-1"
+                >
                   <Link
                     to="/ingresar"
-                    viewTransition
                     className="inline-flex items-center gap-2 ps-6 pe-5 py-3 rounded-full bg-epm-primary text-white text-sm sm:text-base font-semibold hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
                   >
                     <span>Explorar plataforma</span>
@@ -200,9 +220,14 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                     <BookOpen className="size-4 text-epm-deep" strokeWidth={1.9} aria-hidden="true" />
                     <span>Ver guía técnica</span>
                   </button>
-                </div>
+                </m.div>
 
-                <div className="hero-stagger-3 pt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-ink-muted">
+                <m.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.4, delay: 0.2, ease: EASE_EXECUTIVE }}
+                  className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-ink-muted"
+                >
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="size-3.5 text-epm-brand" aria-hidden="true" />
                     {summary
@@ -217,7 +242,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                     <CheckCircle2 className="size-3.5 text-epm-brand" aria-hidden="true" />
                     Exportación CSV / JSON / PDF
                   </span>
-                </div>
+                </m.div>
               </div>
 
               <div className="lg:col-span-6">
@@ -280,26 +305,27 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                                 strokeWidth={2.2}
                                 fill="#008F4C"
                                 fillOpacity={0.12}
-                                isAnimationActive={false}
+                                isAnimationActive={shouldAnimateCharts()}
+                                animationDuration={350}
                               />
                             </AreaChart>
                           </ResponsiveContainer>
                         </div>
 
                         <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                          <div className="rounded-lg border border-border-epm bg-canvas p-3">
+                          <div className="epm-anchor-card rounded-xl p-3 text-white">
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-medium text-ink-muted">
+                              <span className="text-xs font-medium text-white/80">
                                 Puntaje ICE (AMI)
                               </span>
-                              <Activity className="size-3.5 text-epm-brand" aria-hidden="true" />
+                              <Activity className="size-3.5 text-[#7EE8B0]" aria-hidden="true" />
                             </div>
                             <div className="mt-1 flex items-baseline gap-2">
-                              <span className="text-xl font-bold text-ink tabular-nums">
+                              <span className="text-xl font-bold text-white tabular-nums">
                                 {formatDec1(showcaseDetail.ice_score)}
-                                <span className="text-xs font-normal text-ink-muted">/100</span>
+                                <span className="text-xs font-normal text-white/75">/100</span>
                               </span>
-                              <span className="text-xs text-ink-muted">
+                              <span className="text-xs text-[#7EE8B0]">
                                 · {showcaseDetail.segment_label}
                               </span>
                             </div>
@@ -446,7 +472,13 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 border border-border-epm rounded-2xl bg-surface divide-y sm:divide-y-0 lg:divide-x divide-border-epm overflow-hidden">
+          <m.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.4, ease: EASE_EXECUTIVE }}
+            className="grid sm:grid-cols-2 lg:grid-cols-4 border border-border-epm rounded-2xl bg-surface divide-y sm:divide-y-0 lg:divide-x divide-border-epm overflow-hidden"
+          >
             {VALUE_PILLARS.map(({ icon: Icon, title, description }, index) => (
               <div
                 key={title}
@@ -461,7 +493,7 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
                 <p className="text-sm text-ink-muted leading-relaxed">{description}</p>
               </div>
             ))}
-          </div>
+          </m.div>
         </section>
 
         <section className="border-t border-border-epm bg-surface">
@@ -478,7 +510,6 @@ export default function LandingRoute({ loaderData }: Route.ComponentProps) {
               </div>
               <Link
                 to="/ingresar"
-                viewTransition
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-epm-primary hover:text-epm-deep transition-colors"
               >
                 <span>Probar ambos perfiles ahora</span>

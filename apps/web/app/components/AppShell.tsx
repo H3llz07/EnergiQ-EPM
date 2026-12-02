@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Building2,
@@ -13,10 +13,14 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useAppState } from "~/context/AppStateContext";
+import { SPRING_SHEET, SPRING_SNAPPY } from "~/lib/motion";
+import { useWorkspaceShell } from "~/routes/workspace-layout";
 import { BrandLogo } from "./BrandLogo";
 import { DemoBanner } from "./DemoBanner";
+import { useLenisControl } from "./MotionProviders";
 
 interface AppShellProps {
   title: string;
@@ -40,22 +44,26 @@ const HOUSEHOLD_ANCHORS = [
   { href: "#explicador-local", label: "Explicador narrativo" },
 ];
 
-export function AppShell({ title, subtitle, headerActions, children }: AppShellProps) {
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+export function WorkspaceChrome({ title, subtitle, headerActions, children }: AppShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const {
-    datasetMode,
+    dataStatus,
     lastHouseholdId,
     lastEpmRoute,
     setLastEpmRoute,
     sidebarCollapsed,
     setSidebarCollapsed,
   } = useAppState();
+  const { pause: pauseLenis, resume: resumeLenis } = useLenisControl();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const drawerDialogRef = useRef<HTMLDialogElement>(null);
-  const drawerSheetRef = useRef<HTMLDivElement>(null);
+  const openMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const closeMenuBtnRef = useRef<HTMLButtonElement>(null);
 
   const isHouseholdMode = location.pathname.startsWith("/hogar");
+  const targetHouseholdId = lastHouseholdId || dataStatus?.default_household_id || "";
 
   useEffect(() => {
     if (location.pathname.startsWith("/epm")) {
@@ -68,23 +76,28 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
   }, [location.pathname]);
 
   useEffect(() => {
-    const dialog = drawerDialogRef.current;
-    if (!dialog) return;
+    if (!mobileMenuOpen) return;
+    pauseLenis();
+    closeMenuBtnRef.current?.focus();
 
-    if (mobileMenuOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        openMenuBtnRef.current?.focus();
       }
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [mobileMenuOpen]);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      resumeLenis();
+    };
+  }, [mobileMenuOpen, pauseLenis, resumeLenis]);
 
   const handleSwitchMode = (target: "epm" | "hogar") => {
     if (target === "epm" && isHouseholdMode) {
-      navigate(lastEpmRoute || "/epm", { viewTransition: true });
-    } else if (target === "hogar" && !isHouseholdMode) {
-      navigate(`/hogar/${lastHouseholdId || "HH_0001"}`, { viewTransition: true });
+      navigate(lastEpmRoute || "/epm");
+    } else if (target === "hogar" && !isHouseholdMode && targetHouseholdId) {
+      navigate(`/hogar/${targetHouseholdId}`);
     }
   };
 
@@ -104,7 +117,6 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
       >
         <Link
           to="/"
-          viewTransition
           aria-label="Ir a portada de EnergiQ"
           className="focus-visible:rounded-lg"
         >
@@ -145,24 +157,41 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
             )}
             <ul className="space-y-1">
               {EPM_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-                <li key={to}>
+                <li key={to} className="relative">
                   <NavLink
                     to={to}
                     end={end}
-                    viewTransition
                     aria-label={collapsed ? label : undefined}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+                      `relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
                         collapsed ? "justify-center px-2" : ""
                       } ${
                         isActive
-                          ? "bg-epm-deep text-white shadow-xs"
+                          ? "text-white"
                           : "text-ink-muted hover:text-ink hover:bg-subtle"
                       }`
                     }
                   >
-                    <Icon className="size-[18px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
-                    {!collapsed && <span className="truncate">{label}</span>}
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <m.span
+                            layoutId={
+                              isMobile ? "epm-mobile-sidebar-indicator" : "epm-sidebar-active-indicator"
+                            }
+                            transition={SPRING_SNAPPY}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-epm-deep shadow-xs"
+                          />
+                        )}
+                        <Icon
+                          className="relative z-10 size-[18px] shrink-0"
+                          strokeWidth={1.9}
+                          aria-hidden="true"
+                        />
+                        {!collapsed && <span className="relative z-10 truncate">{label}</span>}
+                      </>
+                    )}
                   </NavLink>
                 </li>
               ))}
@@ -176,18 +205,20 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
                   Vista Cliente Residencial
                 </p>
               )}
-              <NavLink
-                to={`/hogar/${lastHouseholdId}`}
-                aria-label={collapsed ? `Ficha ${lastHouseholdId}` : undefined}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium bg-epm-deep text-white ${
-                  collapsed ? "justify-center px-2" : ""
-                }`}
-              >
-                <Home className="size-[18px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
-                {!collapsed && (
-                  <span className="truncate tabular-nums">Ficha {lastHouseholdId}</span>
-                )}
-              </NavLink>
+              {targetHouseholdId && (
+                <NavLink
+                  to={`/hogar/${targetHouseholdId}`}
+                  aria-label={collapsed ? `Ficha ${targetHouseholdId}` : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium bg-epm-deep text-white ${
+                    collapsed ? "justify-center px-2" : ""
+                  }`}
+                >
+                  <Home className="size-[18px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                  {!collapsed && (
+                    <span className="truncate tabular-nums">Ficha {targetHouseholdId}</span>
+                  )}
+                </NavLink>
+              )}
             </div>
 
             {!collapsed && (
@@ -218,7 +249,6 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
       <div className="p-3 border-t border-border-epm space-y-1">
         <Link
           to="/ingresar"
-          viewTransition
           aria-label={collapsed ? "Selector de perfil" : undefined}
           className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-subtle transition-colors duration-150 ${
             collapsed ? "justify-center px-2" : ""
@@ -243,55 +273,70 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
       <DemoBanner />
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop Collapsible Sidebar (viewport-matched even when DemoBanner is shown) */}
+        {/* Desktop Collapsible Sticky Sidebar (window-level Lenis scroll) */}
         <aside
-          className={`epm-vt-sidebar no-print hidden lg:flex flex-col shrink-0 bg-surface border-e border-border-epm transition-[width] duration-200 ease-[var(--ease-drawer)] ${
+          className={`no-print hidden lg:flex flex-col shrink-0 bg-surface border-e border-border-epm transition-[width] duration-200 ease-[var(--ease-drawer)] ${
             sidebarCollapsed ? "w-[72px]" : "w-[256px]"
           }`}
         >
-          <div
-            className={`sticky top-0 flex flex-col min-h-0 ${
-              datasetMode === "synthetic_demo" ? "h-[calc(100dvh-33px)]" : "h-dvh"
-            }`}
-          >
+          <div className="sticky top-0 flex flex-col h-dvh min-h-0">
             {renderNavContent(sidebarCollapsed)}
           </div>
         </aside>
 
-        {/* Native Top-Layer Mobile Navigation Drawer */}
-        <dialog
-          ref={drawerDialogRef}
-          id="mobile-nav-drawer"
-          aria-label="Menú principal"
-          onClose={() => setMobileMenuOpen(false)}
-          onClick={(event) => {
-            if (drawerSheetRef.current && !drawerSheetRef.current.contains(event.target as Node)) {
-              setMobileMenuOpen(false);
-            }
-          }}
-          className="epm-drawer no-print lg:hidden"
-        >
-          <div
-            ref={drawerSheetRef}
-            className="relative w-[272px] max-w-[82vw] h-svh bg-surface border-e border-border-epm shadow-[var(--shadow-elevated)] flex flex-col"
-          >
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="Cerrar menú"
-              className="absolute top-3.5 end-3.5 size-9 rounded-full flex items-center justify-center text-ink-muted hover:text-ink hover:bg-subtle"
+        {/* Accessible Motion Mobile Navigation Drawer */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <div
+              id="mobile-nav-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menú principal"
+              className="no-print fixed inset-0 z-50 lg:hidden flex"
             >
-              <X className="size-4" strokeWidth={2} aria-hidden="true" />
-            </button>
-            {renderNavContent(false, true)}
-          </div>
-        </dialog>
+              <m.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openMenuBtnRef.current?.focus();
+                }}
+                aria-hidden="true"
+                className="fixed inset-0 bg-[#14201A]/35 backdrop-blur-[1px]"
+              />
+              <m.div
+                initial={{ x: "-100%" }}
+                animate={{ x: 0 }}
+                exit={{ x: "-100%" }}
+                transition={SPRING_SHEET}
+                className="relative z-10 w-[272px] max-w-[82vw] h-svh bg-surface border-e border-border-epm shadow-[var(--shadow-elevated)] flex flex-col"
+              >
+                <button
+                  ref={closeMenuBtnRef}
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openMenuBtnRef.current?.focus();
+                  }}
+                  aria-label="Cerrar menú"
+                  className="absolute top-3.5 end-3.5 size-9 rounded-full flex items-center justify-center text-ink-muted hover:text-ink hover:bg-subtle"
+                >
+                  <X className="size-4" strokeWidth={2} aria-hidden="true" />
+                </button>
+                {renderNavContent(false, true)}
+              </m.div>
+            </div>
+          )}
+        </AnimatePresence>
 
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="epm-vt-topbar no-print sticky top-0 z-30 h-14 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <header className="no-print sticky top-0 z-30 h-14 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
+                ref={openMenuBtnRef}
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Abrir menú"
@@ -333,7 +378,8 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
                   type="button"
                   onClick={() => handleSwitchMode("hogar")}
                   aria-pressed={isHouseholdMode}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] ${
+                  disabled={!isHouseholdMode && !targetHouseholdId}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:opacity-50 ${
                     isHouseholdMode
                       ? "bg-epm-deep text-white shadow-xs"
                       : "text-ink-muted hover:text-ink"
@@ -362,5 +408,24 @@ export function AppShell({ title, subtitle, headerActions, children }: AppShellP
         </div>
       </div>
     </div>
+  );
+}
+
+export function AppShell({ title, subtitle, headerActions, children }: AppShellProps) {
+  const workspaceShell = useWorkspaceShell();
+
+  useIsomorphicLayoutEffect(() => {
+    if (!workspaceShell) return;
+    workspaceShell.setHeaderMeta({ title, subtitle, headerActions });
+  }, [workspaceShell, title, subtitle, headerActions]);
+
+  if (workspaceShell?.isInsideWorkspaceLayout) {
+    return <>{children}</>;
+  }
+
+  return (
+    <WorkspaceChrome title={title} subtitle={subtitle} headerActions={headerActions}>
+      {children}
+    </WorkspaceChrome>
   );
 }

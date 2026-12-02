@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import "@fontsource/fraunces/500.css";
+import "@fontsource/fraunces/600.css";
+import "@fontsource/fraunces/700.css";
 import "@fontsource/plus-jakarta-sans/400.css";
 import "@fontsource/plus-jakarta-sans/500.css";
 import "@fontsource/plus-jakarta-sans/600.css";
@@ -15,6 +18,7 @@ import {
 } from "react-router";
 import type { Route } from "./+types/root";
 import { EnergyGridIntro } from "~/components/EnergyGridIntro";
+import { MotionProviders } from "~/components/MotionProviders";
 import { AppStateProvider, useAppState } from "~/context/AppStateContext";
 import { apiClient, type DataStatusResponse } from "~/lib/api/client";
 import "./app.css";
@@ -73,12 +77,14 @@ function AppViewport() {
 
 export default function App({ loaderData }: Route.ComponentProps) {
   return (
-    <AppStateProvider
-      initialDataStatus={loaderData.dataStatus}
-      initialDataStatusError={loaderData.error}
-    >
-      <AppViewport />
-    </AppStateProvider>
+    <MotionProviders>
+      <AppStateProvider
+        initialDataStatus={loaderData.dataStatus}
+        initialDataStatusError={loaderData.error}
+      >
+        <AppViewport />
+      </AppStateProvider>
+    </MotionProviders>
   );
 }
 

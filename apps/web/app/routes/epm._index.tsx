@@ -18,6 +18,7 @@ import { useAppState } from "~/context/AppStateContext";
 import { apiClient, type PortfolioSummaryResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getIceColor } from "~/lib/chart-helpers";
 import { formatCop, formatDec1, formatInt, formatPct } from "~/lib/format";
+import { shouldAnimateCharts, useAnimatedNumber } from "~/lib/motion";
 import type { Route } from "./+types/epm._index";
 
 export async function clientLoader({
@@ -55,6 +56,10 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
     summary.total_households > 0
       ? (summary.high_risk_households / summary.total_households) * 100
       : 0;
+  const animTotalHouseholds = useAnimatedNumber(summary.total_households, { decimals: 0 });
+  const animAvgIce = useAnimatedNumber(summary.avg_ice, { decimals: 1 });
+  const animSavingCop = useAnimatedNumber(summary.total_potential_saving_cop_month, { decimals: 0 });
+  const animHighRisk = useAnimatedNumber(summary.high_risk_households, { decimals: 0 });
 
   const meanBinLabel =
     summary.ice_histogram.find(
@@ -117,7 +122,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             <dt className="text-xs font-medium text-ink-muted">Hogares analizados</dt>
             <dd className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-bold text-ink tabular-nums">
-                {formatInt(summary.total_households)}
+                {formatInt(animTotalHouseholds)}
               </span>
               <span className="text-xs font-medium text-epm-mid">medidores AMI</span>
             </dd>
@@ -126,15 +131,15 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </p>
           </div>
 
-          <div className="p-5 sm:border-b xl:border-b-0 border-border-epm">
-            <dt className="text-xs font-medium text-ink-muted">ICE promedio de cartera</dt>
+          <div className="epm-anchor-card p-5 text-white sm:border-b xl:border-b-0 border-white/10">
+            <dt className="text-xs font-medium text-white/80">ICE promedio de cartera</dt>
             <dd className="mt-2 flex items-baseline gap-2">
-              <span className="text-3xl font-bold text-ink tabular-nums">
-                {formatDec1(summary.avg_ice)}
+              <span className="font-editorial text-3xl font-semibold text-white tabular-nums">
+                {formatDec1(animAvgIce)}
               </span>
-              <span className="text-sm text-ink-muted tabular-nums">/ 100</span>
+              <span className="text-sm text-[#7EE8B0] tabular-nums">/ 100</span>
             </dd>
-            <p className="mt-1.5 text-xs text-ink-muted">
+            <p className="mt-1.5 text-xs text-white/75">
               Exclusivo desempeño eléctrico relativo a pares
             </p>
           </div>
@@ -162,7 +167,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
           <div className="p-5">
             <dt className="text-xs font-medium text-ink-muted">Potencial mensual estimado</dt>
             <dd className="mt-2 text-2xl sm:text-[1.65rem] font-bold text-epm-primary tabular-nums">
-              {formatCop(summary.total_potential_saving_cop_month)}
+              {formatCop(animSavingCop)}
             </dd>
             <p className="mt-1.5 text-xs text-ink-muted">
               Potencial simulado agregado sobre la cohorte activa
@@ -203,12 +208,13 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={summary.ice_histogram}
-                margin={{ top: 14, right: 12, left: -12, bottom: 4 }}
+                margin={{ top: 14, right: 14, left: -10, bottom: 8 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />
                 <XAxis
                   dataKey="bin_label"
-                  tick={{ fontSize: 12, fill: "#52635B" }}
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#52635B" }}
                   axisLine={{ stroke: "#DCE4E0" }}
                   tickLine={false}
                 />
@@ -221,7 +227,10 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
                 <Tooltip
                   cursor={{ fill: "#EFF4F1" }}
                   contentStyle={CHART_TOOLTIP_STYLE}
-                  formatter={(value) => [`${value} hogares`, "Frecuencia"]}
+                  formatter={(value) => {
+                    const n = Number(value);
+                    return [n === 1 ? "1 hogar" : `${n} hogares`, "Frecuencia"];
+                  }}
                   labelFormatter={(label) => `Rango ICE ${label}`}
                 />
                 {meanBinLabel && (
@@ -241,7 +250,8 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
                 <Bar
                   dataKey="count"
                   radius={[6, 6, 0, 0]}
-                  isAnimationActive={false}
+                  isAnimationActive={shouldAnimateCharts()}
+                  animationDuration={350}
                   className="cursor-pointer"
                   onClick={(_entry, index) => {
                     const bin = summary.ice_histogram[index];
@@ -297,7 +307,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             <p className="text-xs font-medium text-ink-muted">Hogares en riesgo tarifario alto</p>
             <div className="mt-1.5 flex items-baseline gap-2">
               <span className="text-3xl font-bold text-risk-high tabular-nums">
-                {formatInt(summary.high_risk_households)}
+                {formatInt(animHighRisk)}
               </span>
               <span className="text-xs font-semibold text-ink-muted tabular-nums">
                 de {formatInt(summary.total_households)} ({formatDec1(highRiskPct)}%)
@@ -373,7 +383,9 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs tabular-nums">
                       <span className="text-ink-muted">
-                        {formatInt(seg.households_count)} hogares
+                        {seg.households_count === 1
+                          ? "1 hogar"
+                          : `${formatInt(seg.households_count)} hogares`}
                       </span>
                       <span className="font-semibold text-ink">
                         {formatPct(seg.share_pct, 1)}
