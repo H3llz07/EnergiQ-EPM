@@ -2,7 +2,9 @@
 
 import csv
 import io
+import re
 from collections.abc import Iterator
+from typing import Any
 
 import polars as pl
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,16 +20,42 @@ from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
 
 router = APIRouter(tags=["exports"])
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_PURE_NUMBER_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$")
+_CSV_RESPONSE_SPEC: dict[int | str, dict[str, Any]] = {200: {"content": {"text/csv": {}}}}
+
+
+def _sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize CSV formula injection on string cells without altering pure numbers."""
+    if not isinstance(value, str) or not value:
+        return value
+    if value[0] in _FORMULA_PREFIXES and not _PURE_NUMBER_RE.match(value.strip()):
+        return f"'{value}"
+    return value
+
+
+def _sanitize_csv_text(csv_text: str) -> str:
+    """Apply formula-injection sanitization across every cell of serialized CSV text."""
+    clean = csv_text.lstrip("\ufeff")
+    if not clean:
+        return ""
+    reader = csv.reader(io.StringIO(clean))
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    for row in reader:
+        writer.writerow([_sanitize_csv_cell(cell) for cell in row])
+    return buf.getvalue()
+
 
 def _stream_utf8_bom_text(text: str) -> Iterator[bytes]:
     yield b"\xef\xbb\xbf"
-    clean = text.lstrip("\ufeff")
+    sanitized = _sanitize_csv_text(text)
     chunk_size = 65_536
-    for idx in range(0, len(clean), chunk_size):
-        yield clean[idx : idx + chunk_size].encode("utf-8")
+    for idx in range(0, len(sanitized), chunk_size):
+        yield sanitized[idx : idx + chunk_size].encode("utf-8")
 
 
-@router.get("/api/exports/ice-table.csv")
+@router.get("/api/exports/ice-table.csv", responses=_CSV_RESPONSE_SPEC)
 def export_ice_table_csv(store: ArtifactStore = Depends(get_store)) -> StreamingResponse:
     precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["ice_table"]
     audit_exists = (store.data_path / ARTIFACT_FILES["audit_metrics"]).exists()
@@ -52,7 +80,7 @@ def export_ice_table_csv(store: ArtifactStore = Depends(get_store)) -> Streaming
     )
 
 
-@router.get("/api/exports/el-nino.csv")
+@router.get("/api/exports/el-nino.csv", responses=_CSV_RESPONSE_SPEC)
 def export_el_nino_csv(
     store: ArtifactStore = Depends(get_store),
     cfg: EnergiQConfig = Depends(get_config),
@@ -62,7 +90,7 @@ def export_el_nino_csv(
         households = store.load_households_ice()
     except FileNotFoundError as exc:
         precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["el_nino_scenarios"]
-        if precomputed.exists():
+        if precomputed.exists() and settings.DATASET_MODE != "synthetic_demo":
             return StreamingResponse(
                 _stream_utf8_bom_text(precomputed.read_text(encoding="utf-8")),
                 media_type="text/csv; charset=utf-8",
@@ -103,7 +131,7 @@ def export_el_nino_csv(
     )
 
 
-@router.get("/api/exports/portafolio.csv")
+@router.get("/api/exports/portafolio.csv", responses=_CSV_RESPONSE_SPEC)
 def export_portfolio_csv(store: ArtifactStore = Depends(get_store)) -> StreamingResponse:
     precomputed = settings.OUTPUTS_PATH / OUTPUT_FILES["portfolio"]
     audit_exists = (store.data_path / ARTIFACT_FILES["audit_metrics"]).exists()

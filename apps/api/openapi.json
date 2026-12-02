@@ -77,6 +77,24 @@
         "title": "AuditKeyFinding",
         "type": "object"
       },
+      "ConfidenceInterval90": {
+        "properties": {
+          "lower": {
+            "title": "Lower",
+            "type": "number"
+          },
+          "upper": {
+            "title": "Upper",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lower",
+          "upper"
+        ],
+        "title": "ConfidenceInterval90",
+        "type": "object"
+      },
       "CorrelationFinding": {
         "properties": {
           "category": {
@@ -396,6 +414,16 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "avoided_peak_mw_ci90": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfidenceInterval90"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cohort_avoided_peak_mw": {
             "title": "Cohort Avoided Peak Mw",
             "type": "number"
@@ -460,6 +488,16 @@
           "sample_saved_gwh": {
             "title": "Sample Saved Gwh",
             "type": "number"
+          },
+          "saved_gwh_ci90": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfidenceInterval90"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "segment_contributions": {
             "items": {
@@ -1446,6 +1484,38 @@
         "title": "RiskDistributionItem",
         "type": "object"
       },
+      "RiskDriverAttribution": {
+        "properties": {
+          "contribution": {
+            "title": "Contribution",
+            "type": "number"
+          },
+          "direction": {
+            "enum": [
+              "increases_risk",
+              "reduces_risk"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "contribution",
+          "direction"
+        ],
+        "title": "RiskDriverAttribution",
+        "type": "object"
+      },
       "SegmentSilhouetteRow": {
         "properties": {
           "count": {
@@ -1539,6 +1609,13 @@
           "projected_bill_increase_cop": {
             "title": "Projected Bill Increase Cop",
             "type": "number"
+          },
+          "risk_driver_attributions": {
+            "items": {
+              "$ref": "#/components/schemas/RiskDriverAttribution"
+            },
+            "title": "Risk Driver Attributions",
+            "type": "array"
           },
           "risk_drivers": {
             "items": {
@@ -1668,7 +1745,8 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
+              },
+              "text/csv": {}
             },
             "description": "Successful Response"
           }
@@ -1687,7 +1765,8 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
+              },
+              "text/csv": {}
             },
             "description": "Successful Response"
           }
@@ -1706,7 +1785,8 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
+              },
+              "text/csv": {}
             },
             "description": "Successful Response"
           }
