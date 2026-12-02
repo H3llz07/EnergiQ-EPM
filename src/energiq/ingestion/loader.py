@@ -14,7 +14,7 @@ from energiq.contracts import CANONICAL_AMI_OPTIONAL_COLS, CANONICAL_AMI_REQUIRE
 OPTIONAL_FLOAT_COLS = frozenset({"bill_amount_cop", "subsidy_cop", "days_overdue"})
 OPTIONAL_INT_COLS = frozenset({"stratum", "days"})
 OPTIONAL_TIMESTAMP_COLS = frozenset({"sent_at"})
-AMI_PHASE_HELPER_COLS = ("va", "vb", "ia", "ib", "reactive_in", "reactive_cap")
+AMI_PHASE_HELPER_COLS = ("va", "vb", "vc", "ia", "ib", "ic", "reactive_in", "reactive_cap")
 EPM_MORA_DAYS_THRESHOLD = 5
 
 
@@ -130,15 +130,23 @@ def _scan_mapped_table(
 
 
 def _cast_float_expr(col_name: str, dtype: pl.DataType) -> pl.Expr:
-    """Parse numeric column supporting both dot and comma decimal separators."""
+    """Parse numeric column supporting dot/comma decimals and multi-thousands separators."""
     if dtype.is_numeric():
         return pl.col(col_name).cast(pl.Float64, strict=False)
     cleaned = pl.col(col_name).cast(pl.String).str.strip_chars().str.replace_all(r"\s+", "")
     has_dot = cleaned.str.contains(".", literal=True)
     has_comma = cleaned.str.contains(",", literal=True)
+    multi_comma_thousands = cleaned.str.contains(r"^[+-]?\d{1,3}(,\d{3})+$")
+    multi_dot_thousands = cleaned.str.contains(r"^[+-]?\d{1,3}(\.\d{3})+$")
     normalized = (
         pl.when(has_comma & ~has_dot)
-        .then(cleaned.str.replace(",", "."))
+        .then(
+            pl.when(multi_comma_thousands)
+            .then(cleaned.str.replace_all(",", "", literal=True))
+            .otherwise(cleaned.str.replace(",", "."))
+        )
+        .when(has_dot & ~has_comma & multi_dot_thousands)
+        .then(cleaned.str.replace_all(".", "", literal=True))
         .when(has_comma & has_dot)
         .then(
             pl.when(cleaned.str.find(r",[^.]*$").is_not_null())
@@ -151,17 +159,35 @@ def _cast_float_expr(col_name: str, dtype: pl.DataType) -> pl.Expr:
 
 
 def _cast_timestamp_expr(col_name: str, dtype: pl.DataType) -> pl.Expr:
-    if dtype == pl.Datetime or isinstance(dtype, pl.Datetime):
+    if isinstance(dtype, pl.Datetime):
+        if dtype.time_zone is not None:
+            return (
+                pl.col(col_name)
+                .dt.convert_time_zone("America/Bogota")
+                .dt.replace_time_zone(None)
+                .cast(pl.Datetime("us"))
+            )
         return pl.col(col_name).cast(pl.Datetime("us"))
     if dtype == pl.Date:
         return pl.col(col_name).cast(pl.Datetime("us"))
     text = pl.col(col_name).cast(pl.String).str.strip_chars()
+    has_tz = text.str.contains(r"(Z|[+-]\d{2}:?\d{2})$")
+    tz_parsed = (
+        pl.when(has_tz)
+        .then(text.str.to_datetime(time_zone="UTC", strict=False))
+        .otherwise(None)
+        .dt.convert_time_zone("America/Bogota")
+        .dt.replace_time_zone(None)
+        .cast(pl.Datetime("us"))
+    )
+    naive_text = pl.when(~has_tz).then(text).otherwise(None)
     return pl.coalesce(
         [
-            text.str.to_datetime(strict=False),
-            text.str.to_datetime("%d/%m/%Y %H:%M:%S", strict=False),
-            text.str.to_datetime("%d/%m/%Y %H:%M", strict=False),
-            text.str.to_date("%d/%m/%Y", strict=False).cast(pl.Datetime("us")),
+            tz_parsed,
+            naive_text.str.to_datetime(strict=False),
+            naive_text.str.to_datetime("%d/%m/%Y %H:%M:%S", strict=False),
+            naive_text.str.to_datetime("%d/%m/%Y %H:%M", strict=False),
+            naive_text.str.to_date("%d/%m/%Y", strict=False).cast(pl.Datetime("us")),
         ]
     )
 
@@ -184,6 +210,7 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
     """Parse EPM serialized concepts list, deduplicating identical repeated entries."""
     if not isinstance(raw_concepts, str) or not raw_concepts.strip():
         return {
+            "active_energy_cop": 0.0,
             "subsidy_cop": 0.0,
             "reactive_surcharge_cop": 0.0,
             "mora_interest_cop": 0.0,
@@ -194,6 +221,7 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
         parsed = ast.literal_eval(raw_concepts)
     except (ValueError, SyntaxError):
         return {
+            "active_energy_cop": 0.0,
             "subsidy_cop": 0.0,
             "reactive_surcharge_cop": 0.0,
             "mora_interest_cop": 0.0,
@@ -202,6 +230,7 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
         }
     if not isinstance(parsed, list):
         return {
+            "active_energy_cop": 0.0,
             "subsidy_cop": 0.0,
             "reactive_surcharge_cop": 0.0,
             "mora_interest_cop": 0.0,
@@ -210,6 +239,7 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
         }
 
     seen: set[tuple[Any, ...]] = set()
+    active_energy_cop = 0.0
     subsidy_cop = 0.0
     reactive_surcharge_cop = 0.0
     mora_interest_cop = 0.0
@@ -239,17 +269,22 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
 
         if concept_low == "subsidios" and total < 0.0:
             subsidy_cop += abs(total)
-        elif "reactiva" in concept_low and total > 0.0:
+        elif concept_low == "energía reactiva en exceso" and total > 0.0:
+            reactive_surcharge_cop += total
+        elif "reactiva" in concept_low and "ajuste" not in concept_low and total > 0.0:
             reactive_surcharge_cop += total
         elif "mora" in concept_low and total > 0.0:
             mora_interest_cop += total
-        elif concept_low == "energía activa" or concept_low == "energia activa":
+        elif concept_low in {"energía activa", "energia activa"}:
+            if total > 0.0:
+                active_energy_cop += total
             unit_v = item.get("unit_value")
             if unit_v is not None:
                 active_units.append(float(unit_v))
 
     active_unit_cop = sum(active_units) / len(active_units) if active_units else None
     return {
+        "active_energy_cop": round(active_energy_cop, 2),
         "subsidy_cop": round(subsidy_cop, 2),
         "reactive_surcharge_cop": round(reactive_surcharge_cop, 2),
         "mora_interest_cop": round(mora_interest_cop, 2),
@@ -311,11 +346,22 @@ def _normalize_epm_billing_df(df: pl.DataFrame, ref_date: date | None) -> pl.Dat
             days_overdue = 0
 
         norm_status = "en_mora" if days_overdue > EPM_MORA_DAYS_THRESHOLD else "al_dia"
+        raw_bill_amount = float(row.get("bill_amount_cop") or 0.0)
+        if raw_state == "pendiente" and raw_bill_amount <= 0.0:
+            reconstructed = (
+                parsed["active_energy_cop"]
+                + parsed["reactive_surcharge_cop"]
+                - parsed["subsidy_cop"]
+            )
+            bill_amount_cop = round(max(0.0, reconstructed), 2)
+        else:
+            bill_amount_cop = raw_bill_amount
+
         records.append(
             {
                 "household_id": str(row.get("household_id") or "").strip(),
                 "billing_period": bill_period,
-                "bill_amount_cop": float(row.get("bill_amount_cop") or 0.0),
+                "bill_amount_cop": bill_amount_cop,
                 "tariff_code": parsed["tariff_code"],
                 "subsidy_cop": parsed["subsidy_cop"],
                 "payment_status": norm_status,
@@ -429,8 +475,7 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
         if helper_col in present_cols:
             cast_exprs.append(_cast_float_expr(helper_col, schema[helper_col]).alias(helper_col))
 
-    # Single-pass materialization avoids re-scanning raw CSVs multiple times.
-    standardized_df = lf.with_columns(cast_exprs).collect()
+    standardized_lf = lf.with_columns(cast_exprs)
 
     # Derive canonical electrical columns from multi-phase EPM telemetry when raw cols exist
     derived_exprs: list[pl.Expr] = []
@@ -442,23 +487,13 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
             .otherwise(None)
             .alias("voltage_v")
         )
-    elif "va" in present_cols or "vb" in present_cols:
-        va_pos = (
-            pl.when(pl.col("va") > 0.0).then(pl.col("va")).otherwise(None)
-            if "va" in present_cols
-            else pl.lit(None, dtype=pl.Float64)
-        )
-        vb_pos = (
-            pl.when(pl.col("vb") > 0.0).then(pl.col("vb")).otherwise(None)
-            if "vb" in present_cols
-            else pl.lit(None, dtype=pl.Float64)
-        )
-        derived_exprs.append(
-            pl.when(va_pos.is_not_null() & vb_pos.is_not_null())
-            .then((va_pos + vb_pos) * 0.5)
-            .otherwise(pl.coalesce([va_pos, vb_pos]))
-            .alias("voltage_v")
-        )
+    elif any(col in present_cols for col in ("va", "vb", "vc")):
+        phase_v_exprs = [
+            pl.when(pl.col(col) > 0.0).then(pl.col(col)).otherwise(None)
+            for col in ("va", "vb", "vc")
+            if col in present_cols
+        ]
+        derived_exprs.append(pl.mean_horizontal(phase_v_exprs).alias("voltage_v"))
         available_optional.append("voltage_v")
 
     if "reactive_kwh" not in present_cols and (
@@ -477,30 +512,22 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
         derived_exprs.append((r_in + r_cap).alias("reactive_kwh"))
         available_optional.append("reactive_kwh")
 
-    if "current_a" not in present_cols and ("ia" in present_cols or "ib" in present_cols):
-        ia_expr = pl.col("ia").fill_null(0.0).abs() if "ia" in present_cols else pl.lit(0.0)
-        ib_expr = pl.col("ib").fill_null(0.0).abs() if "ib" in present_cols else pl.lit(0.0)
-        derived_exprs.append((ia_expr + ib_expr).alias("current_a"))
+    if "current_a" not in present_cols and any(col in present_cols for col in ("ia", "ib", "ic")):
+        phase_i_exprs = [
+            pl.col(col).fill_null(0.0).abs() for col in ("ia", "ib", "ic") if col in present_cols
+        ]
+        derived_exprs.append(pl.sum_horizontal(phase_i_exprs).alias("current_a"))
         available_optional.append("current_a")
 
     if derived_exprs:
-        standardized_df = standardized_df.with_columns(derived_exprs)
+        standardized_lf = standardized_lf.with_columns(derived_exprs)
 
-    drop_helpers = [c for c in AMI_PHASE_HELPER_COLS if c in standardized_df.columns]
+    standardized_cols = set(standardized_lf.collect_schema().names())
+    drop_helpers = [c for c in AMI_PHASE_HELPER_COLS if c in standardized_cols]
     if drop_helpers:
-        standardized_df = standardized_df.drop(drop_helpers)
+        standardized_lf = standardized_lf.drop(drop_helpers)
 
     available_optional = list(dict.fromkeys(available_optional))
-
-    raw_rows = standardized_df.height
-    null_active_kwh_rows = int(standardized_df["active_kwh"].null_count())
-    negative_active_kwh_rows = int((standardized_df["active_kwh"] < 0.0).fill_null(False).sum())
-    unique_keys = (
-        int(standardized_df.select(pl.struct(["household_id", "timestamp"]).n_unique()).item())
-        if raw_rows > 0
-        else 0
-    )
-    duplicate_rows = max(0, raw_rows - unique_keys)
 
     neg_export = (
         pl.when(pl.col("active_kwh") < 0.0)
@@ -514,13 +541,13 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
     else:
         solar_export_expr = neg_export
 
-    cleaned_df = (
-        standardized_df.filter(
+    cleaned_lf = (
+        standardized_lf.filter(
             pl.col("household_id").is_not_null() & pl.col("timestamp").is_not_null()
         )
         .with_columns(
             solar_export_expr.alias("solar_export_kwh"),
-            pl.when(pl.col("active_kwh").is_null() | (pl.col("active_kwh") < 0.0))
+            pl.when(pl.col("active_kwh") < 0.0)
             .then(0.0)
             .otherwise(pl.col("active_kwh"))
             .alias("active_kwh"),
@@ -529,7 +556,19 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
         .sort(["household_id", "timestamp"])
     )
 
-    clean_rows = cleaned_df.height
+    # Lightweight scalar-only audit pass keeps cleaned_lf lazy without materializing full rows
+    raw_audit = standardized_lf.select(
+        pl.len().alias("raw_rows"),
+        pl.col("active_kwh").null_count().alias("null_active_kwh_rows"),
+        (pl.col("active_kwh") < 0.0).fill_null(False).sum().alias("negative_active_kwh_rows"),
+        pl.struct(["household_id", "timestamp"]).n_unique().alias("unique_keys"),
+    ).collect()
+    raw_rows = int(raw_audit["raw_rows"][0])
+    null_active_kwh_rows = int(raw_audit["null_active_kwh_rows"][0])
+    negative_active_kwh_rows = int(raw_audit["negative_active_kwh_rows"][0])
+    unique_keys = int(raw_audit["unique_keys"][0]) if raw_rows > 0 else 0
+    duplicate_rows = max(0, raw_rows - unique_keys)
+    clean_rows = int(cleaned_lf.select(pl.len()).collect().item())
     has_power_quality = "reactive_kwh" in available_optional or "voltage_v" in available_optional
 
     audit = AmiAuditInfo(
@@ -542,7 +581,7 @@ def load_ami_table(raw_dir: Path, mapping: TableMapping) -> LoadedAmiTable:
         has_power_quality=has_power_quality,
         available_optional_cols=tuple(available_optional),
     )
-    return LoadedAmiTable(frame=cleaned_df.lazy(), audit=audit)
+    return LoadedAmiTable(frame=cleaned_lf, audit=audit)
 
 
 def load_optional_table(

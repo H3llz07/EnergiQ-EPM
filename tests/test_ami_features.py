@@ -132,7 +132,8 @@ def test_ami_features_detects_mad_anomaly_spike() -> None:
     hour_19_profile = result.hourly_profiles.filter(
         (pl.col("household_id") == "HH_SPIKE") & (pl.col("hour") == 19)
     ).row(0, named=True)
-    assert hour_19_profile["is_anomaly"] is True
+    # 1 single spike in 10 days (sum=1 < 3) must NOT flag the whole hour profile as anomalous
+    assert hour_19_profile["is_anomaly"] is False
 
 
 def test_ami_features_preserves_solar_export_and_impulse_signals() -> None:
@@ -169,3 +170,50 @@ def test_ami_features_preserves_solar_export_and_impulse_signals() -> None:
     assert feat["short_spike_intensity"] > 0.0
     assert feat["reactive_intensity"] > 0.0
     assert (result.hourly_profiles["household_kwh"] >= 0.0).all()
+
+
+def test_ami_features_recurrence_and_null_exclusion_and_until_cutoff() -> None:
+    from energiq.features.ami_features import compute_ami_features_until
+
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    # 30 days = 720h; inject 4 spikes at hour 19 (days 2, 5, 8, 12 -> 4/30 = 13.3% >= 5% & sum >= 3)
+    for idx in range(720):
+        ts = start + timedelta(hours=idx)
+        day = idx // 24
+        hour = ts.hour
+        base = 0.25 if hour <= 5 else (1.40 if 18 <= hour <= 20 else 0.65)
+        jitter = 0.02 * (day % 3 - 1)
+        active: float | None = max(0.0, base + jitter)
+        if hour == 19 and day in (2, 5, 8, 12):
+            active = base * 8.0
+        if idx in (10, 11):
+            active = None  # missing telemetry must be excluded from hours_observed
+        rows.append({"household_id": "HH_REC", "timestamp": ts, "active_kwh": active})
+
+    ami_lf = pl.DataFrame(rows).lazy()
+    res = extract_ami_features(ami_lf, peak_hours=[18, 19, 20])
+    feat = res.household_features.row(0, named=True)
+    assert feat["hours_observed"] == 718
+    h19 = res.hourly_profiles.filter(pl.col("hour") == 19).row(0, named=True)
+    assert h19["is_anomaly"] is True
+    h10 = res.hourly_profiles.filter(pl.col("hour") == 10).row(0, named=True)
+    assert h10["is_anomaly"] is False
+
+    # compute_ami_features_until must strictly exclude timestamp >= cycle_date (zero leakage)
+    cutoffs = pl.DataFrame(
+        {
+            "household_id": ["HH_REC", "HH_REC"],
+            "cycle_date": [datetime(2026, 1, 10, 0, 0, 0), datetime(2026, 1, 20, 0, 0, 0)],
+        }
+    )
+    until_df = compute_ami_features_until(ami_lf, cutoffs, peak_hours=[18, 19, 20]).sort(
+        "cycle_date"
+    )
+    assert until_df.height == 2
+    r0 = until_df.row(0, named=True)
+    r1 = until_df.row(1, named=True)
+    # 9 days * 24h - 2 null rows = 214 valid hours before 2026-01-10
+    assert r0["hours_observed"] == 214
+    assert r1["hours_observed"] == 19 * 24 - 2
+    assert r0["anomaly_rate"] != r1["anomaly_rate"] or r0["monthly_kwh"] > 0.0

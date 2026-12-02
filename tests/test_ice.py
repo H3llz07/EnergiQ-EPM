@@ -102,3 +102,18 @@ def test_ice_is_strictly_size_invariant() -> None:
     suff_a = res_a.filter(pl.col("coverage_status") == "sufficient")["ice_score"].to_list()
     suff_b = res_b.filter(pl.col("coverage_status") == "sufficient")["ice_score"].to_list()
     assert suff_a == pytest.approx(suff_b, abs=1e-6)
+
+
+def test_ice_top_20_agreement_and_assumptions_on_n22() -> None:
+    feats = _sample_features(with_quality=True).head(22)
+    res = compute_ice_scores(feats, min_peer_group_size=15)
+
+    assert res.peer_stratification_used is False
+    assert isinstance(res.assumptions, list)
+    assert any("cohorte global" in msg.lower() for msg in res.assumptions)
+    assert any("monthly_kwh" in msg for msg in res.assumptions)
+    # 20% of 22 = 4.4 -> 4; even if 1 of top 4 shifts, agreement is 0.75 (not 5-based 0.80)
+    for row in res.sensitivity:
+        assert row["top_20_agreement"] * 4 == pytest.approx(
+            round(row["top_20_agreement"] * 4), abs=1e-6
+        )

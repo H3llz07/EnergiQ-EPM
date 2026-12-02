@@ -81,30 +81,43 @@ def _build_correlation_copy(
         )
 
     abs_rho = abs(rho)
+    is_significant = p_value < 0.05
     if key == "peak_vs_ice":
+        structural_note = (
+            " Nota metodológica: existe dependencia estructural porque curva_punta "
+            "aporta 35% del peso base del ICE."
+        )
+        if not is_significant:
+            return (
+                f"Asociación no significativa entre consumo en punta e ICE (ρ = {rho:.2f})",
+                (
+                    f"La tendencia observada (p = {p_value:.3f}) no alcanza significancia "
+                    "estadística en la cohorte actual." + structural_note
+                ),
+            )
         if rho <= -0.15:
             return (
                 f"Mayor consumo en punta reduce el ICE (ρ = {rho:.2f})",
                 (
                     f"Se observa una relación {strength} inversa: concentrar energía entre "
-                    "18:00 y 21:00 penaliza el desempeño relativo frente a pares."
+                    "18:00 y 21:00 penaliza el desempeño relativo frente a pares." + structural_note
                 ),
             )
         return (
             f"El consumo en punta no explica por sí solo la variación del ICE (ρ = {rho:.2f})",
             (
                 "Otros subíndices como estabilidad diaria o carga base nocturna dominan "
-                "el ordenamiento en esta cohorte."
+                "el ordenamiento en esta cohorte." + structural_note
             ),
         )
 
     if key == "size_invariance_kwh_vs_ice":
-        if abs_rho < 0.25:
+        if not is_significant or abs_rho < 0.25:
             return (
-                f"El ICE es invariante al tamaño del hogar (ρ = {rho:.2f})",
+                f"El ICE es independiente del tamaño del hogar (ρ = {rho:.2f})",
                 (
-                    "La correlación cercana a cero confirma que el índice evalúa comportamiento "
-                    "horario relativo sin castigar hogares numerosos."
+                    "La ausencia de correlación significativa confirma que el índice evalúa "
+                    "comportamiento horario relativo sin castigar hogares numerosos."
                 ),
             )
         return (
@@ -112,6 +125,16 @@ def _build_correlation_copy(
             (
                 "Conviene revisar la estratificación por pares y el balance de subíndices "
                 "en cohortes con alta dispersión de kWh."
+            ),
+        )
+
+    if not is_significant and key != "ice_vs_tariff_risk_separation":
+        return (
+            f"Asociación no significativa: {var_x_label.lower()} vs. "
+            f"{var_y_label.lower()} (ρ = {rho:.2f})",
+            (
+                f"La correlación observada (p = {p_value:.3f}) no supera el umbral de "
+                "significancia estadística (p < 0.05) en esta cohorte."
             ),
         )
 
@@ -495,6 +518,7 @@ def compute_portfolio_correlations(
                 "method": "spearman",
                 "coefficient": rho,
                 "p_value": p_val,
+                "q_value": None,
                 "strength": strength,
                 "direction": direction,
                 "sample_size": sample_n,
@@ -502,6 +526,21 @@ def compute_portfolio_correlations(
                 "interpretation": interpretation,
             }
         )
+
+    # Benjamini-Hochberg FDR adjustment across all valid correlation tests
+    valid_indices = [idx for idx, item in enumerate(correlations) if item["p_value"] is not None]
+    m_tests = len(valid_indices)
+    if m_tests > 0:
+        ranked = sorted(valid_indices, key=lambda idx: float(correlations[idx]["p_value"]))
+        raw_q = [0.0] * m_tests
+        for rank_pos, orig_idx in enumerate(ranked, start=1):
+            p_v = float(correlations[orig_idx]["p_value"])
+            raw_q[rank_pos - 1] = min(1.0, p_v * m_tests / rank_pos)
+        # Enforce step-up monotonicity from largest p-value to smallest
+        for pos in range(m_tests - 2, -1, -1):
+            raw_q[pos] = min(raw_q[pos], raw_q[pos + 1])
+        for rank_pos, orig_idx in enumerate(ranked):
+            correlations[orig_idx]["q_value"] = round(raw_q[rank_pos], 6)
 
     key_findings = _build_key_findings(
         suff_df=suff,

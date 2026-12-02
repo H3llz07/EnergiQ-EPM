@@ -5,11 +5,9 @@ from dataclasses import dataclass
 import polars as pl
 
 MIN_SUFFICIENT_HOURS = 72
-MAD_Z_SCALE = 0.6745
-MAD_ANOMALY_THRESHOLD = 3.5
+MAD_SIGMA_FACTOR = 1.4826
+MAD_ANOMALY_THRESHOLD = 4.0
 MAD_EPSILON = 1e-9
-MEAN_AD_SCALE = 1.253314
-IQR_Z_SCALE = 1.349
 HOURS_PER_MONTH = 720.0
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
 
@@ -49,104 +47,58 @@ def extract_ami_features(
     neg_active_export = (-pl.col("active_kwh").fill_null(0.0)).clip(lower_bound=0.0)
     export_expr = pl.max_horizontal(pre_extracted_export, neg_active_export + extra_export)
 
-    enriched = lf.with_columns(
+    enriched = lf.filter(pl.col("active_kwh").is_not_null()).with_columns(
         pl.col("timestamp").dt.hour().cast(pl.Int32).alias("hour"),
         pl.col("timestamp").dt.date().alias("date"),
+        pl.col("timestamp").dt.quarter().cast(pl.Int32).alias("quarter_bucket"),
         (pl.col("timestamp").dt.weekday() >= 6).alias("is_weekend"),
-        pl.col("active_kwh").fill_null(0.0).clip(lower_bound=0.0).alias("active_kwh"),
+        pl.col("active_kwh").clip(lower_bound=0.0).alias("active_kwh"),
         export_expr.alias("solar_export_kwh"),
     )
 
-    # 1. Regime-aware (weekday vs weekend) per-(household, hour) MAD with fallback
-    regime_stats = enriched.group_by(["household_id", "is_weekend", "hour"]).agg(
-        pl.len().alias("_regime_n"),
-        pl.col("active_kwh").median().alias("_regime_median"),
-    )
-    global_hour_stats = enriched.group_by(["household_id", "hour"]).agg(
-        pl.col("active_kwh").median().alias("_hour_median"),
-        pl.col("active_kwh").std().fill_null(0.0).alias("_hour_std"),
-        (
-            pl.col("active_kwh").quantile(0.75, interpolation="linear")
-            - pl.col("active_kwh").quantile(0.25, interpolation="linear")
-        )
-        .fill_null(0.0)
-        .alias("_hour_iqr"),
-    )
-
-    with_expected = (
-        enriched.join(regime_stats, on=["household_id", "is_weekend", "hour"], how="left")
-        .join(global_hour_stats, on=["household_id", "hour"], how="left")
-        .with_columns(
-            pl.when(pl.col("_regime_n") >= 2)
-            .then(pl.col("_regime_median"))
-            .otherwise(pl.col("_hour_median"))
-            .alias("expected_kwh")
-        )
-    )
-
-    regime_mad = with_expected.group_by(["household_id", "is_weekend", "hour"]).agg(
-        (pl.col("active_kwh") - pl.col("expected_kwh")).abs().median().alias("_regime_mad"),
-        (pl.col("active_kwh") - pl.col("expected_kwh"))
-        .abs()
-        .mean()
-        .fill_null(0.0)
-        .alias("_regime_mean_ad"),
-        pl.col("active_kwh").std().fill_null(0.0).alias("_regime_std"),
-        (
-            pl.col("active_kwh").quantile(0.75, interpolation="linear")
-            - pl.col("active_kwh").quantile(0.25, interpolation="linear")
-        )
-        .fill_null(0.0)
-        .alias("_regime_iqr"),
-    )
-    hour_mad = with_expected.group_by(["household_id", "hour"]).agg(
-        (pl.col("active_kwh") - pl.col("_hour_median")).abs().median().alias("_hour_mad"),
-        (pl.col("active_kwh") - pl.col("_hour_median"))
-        .abs()
-        .mean()
-        .fill_null(0.0)
-        .alias("_hour_mean_ad"),
-    )
+    # 1. Seasonal quarterly + regime-aware MAD via Polars window expressions (no multi-join)
+    q_keys = ["household_id", "quarter_bucket", "is_weekend", "hour"]
+    r_keys = ["household_id", "is_weekend", "hour"]
+    h_keys = ["household_id", "hour"]
 
     scored = (
-        with_expected.join(regime_mad, on=["household_id", "is_weekend", "hour"], how="left")
-        .join(hour_mad, on=["household_id", "hour"], how="left")
-        .with_columns(
-            pl.when(pl.col("_regime_n") >= 2)
-            .then(pl.col("_regime_mad"))
-            .otherwise(pl.col("_hour_mad"))
-            .alias("mad_kwh"),
-            pl.when(pl.col("_regime_n") >= 2)
-            .then(pl.col("_regime_mean_ad"))
-            .otherwise(pl.col("_hour_mean_ad"))
-            .alias("_eff_mean_ad"),
-            pl.when(pl.col("_regime_n") >= 2)
-            .then(pl.col("_regime_iqr"))
-            .otherwise(pl.col("_hour_iqr"))
-            .alias("_eff_iqr"),
-            pl.when(pl.col("_regime_n") >= 2)
-            .then(pl.col("_regime_std"))
-            .otherwise(pl.col("_hour_std"))
-            .alias("_eff_std"),
+        enriched.with_columns(
+            pl.len().over(q_keys).alias("_q_n"),
+            pl.col("active_kwh").median().over(q_keys).alias("_q_med"),
+            pl.len().over(r_keys).alias("_r_n"),
+            pl.col("active_kwh").median().over(r_keys).alias("_r_med"),
+            pl.col("active_kwh").median().over(h_keys).alias("_h_med"),
         )
         .with_columns(
-            pl.when(pl.col("mad_kwh") > MAD_EPSILON)
-            .then(MAD_Z_SCALE * (pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("mad_kwh"))
-            .when(pl.col("_eff_iqr") > MAD_EPSILON)
-            .then(
-                IQR_Z_SCALE * (pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_eff_iqr")
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_q_med"))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_r_med"))
+            .otherwise(pl.col("_h_med"))
+            .alias("expected_kwh")
+        )
+        .with_columns((pl.col("active_kwh") - pl.col("expected_kwh")).abs().alias("_abs_dev"))
+        .with_columns(
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_abs_dev").median().over(q_keys))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_abs_dev").median().over(r_keys))
+            .otherwise(pl.col("_abs_dev").median().over(h_keys))
+            .alias("mad_kwh")
+        )
+        .with_columns(
+            pl.max_horizontal(
+                MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
+                0.05 * pl.max_horizontal(pl.col("expected_kwh"), pl.lit(0.08)),
+            ).alias("_robust_scale")
+        )
+        .with_columns(
+            ((pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_robust_scale")).alias(
+                "z_score"
             )
-            .when(pl.col("_eff_mean_ad") > MAD_EPSILON)
-            .then(
-                (pl.col("active_kwh") - pl.col("expected_kwh"))
-                / (MEAN_AD_SCALE * pl.col("_eff_mean_ad"))
-            )
-            .when(pl.col("_eff_std") > MAD_EPSILON)
-            .then((pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_eff_std"))
-            .otherwise(0.0)
-            .alias("z_score")
         )
         .with_columns((pl.col("z_score").abs() > MAD_ANOMALY_THRESHOLD).alias("is_anomaly_reading"))
+        .drop(["_q_n", "_q_med", "_r_n", "_r_med", "_h_med", "_abs_dev", "_robust_scale"])
         .collect()
     )
 
@@ -230,7 +182,10 @@ def extract_ami_features(
 
     raw_hourly = scored.group_by(["household_id", "hour"]).agg(
         pl.col("active_kwh").mean().alias("household_kwh"),
-        pl.col("is_anomaly_reading").any().alias("is_anomaly"),
+        (
+            (pl.col("is_anomaly_reading").mean() >= 0.05)
+            & (pl.col("is_anomaly_reading").sum() >= 3)
+        ).alias("is_anomaly"),
     )
 
     hourly_profiles = (
@@ -436,4 +391,214 @@ def extract_ami_features(
         anomaly_events=anomaly_events,
         has_power_quality=has_power_quality,
         temporal_coverage_days=temporal_coverage_days,
+    )
+
+
+def compute_ami_features_until(
+    ami_frame: pl.LazyFrame | pl.DataFrame,
+    cutoffs_df: pl.DataFrame,
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+) -> pl.DataFrame:
+    """Aggregate AMI features per (household_id, cycle_date) with timestamp < cycle_date."""
+    empty_schema = {
+        "household_id": pl.String,
+        "cycle_date": pl.Datetime("us"),
+        "hours_observed": pl.Int64,
+        "monthly_kwh": pl.Float64,
+        "peak_share": pl.Float64,
+        "load_factor": pl.Float64,
+        "night_base_ratio": pl.Float64,
+        "volatility_cv": pl.Float64,
+        "anomaly_rate": pl.Float64,
+    }
+    if cutoffs_df.is_empty():
+        return pl.DataFrame(schema=empty_schema)
+
+    lf = ami_frame.lazy() if isinstance(ami_frame, pl.DataFrame) else ami_frame
+    cutoff_dtype = cutoffs_df.schema.get("cycle_date")
+    if isinstance(cutoff_dtype, pl.Datetime):
+        cycle_expr = (
+            pl.col("cycle_date").dt.replace_time_zone(None).cast(pl.Datetime("us"))
+            if cutoff_dtype.time_zone is not None
+            else pl.col("cycle_date").cast(pl.Datetime("us"))
+        )
+    elif cutoff_dtype == pl.Date:
+        cycle_expr = pl.col("cycle_date").cast(pl.Datetime("us"))
+    else:
+        text = pl.col("cycle_date").cast(pl.String).str.strip_chars()
+        cycle_expr = pl.coalesce(
+            [
+                text.str.to_datetime(strict=False),
+                text.str.to_date("%Y-%m-%d", strict=False).cast(pl.Datetime("us")),
+            ]
+        )
+
+    normalized_cutoffs = (
+        cutoffs_df.select(
+            pl.col("household_id").cast(pl.String).str.strip_chars().alias("household_id"),
+            cycle_expr.alias("cycle_date"),
+        )
+        .filter(pl.col("household_id").is_not_null() & pl.col("cycle_date").is_not_null())
+        .unique(subset=["household_id", "cycle_date"])
+    )
+    if normalized_cutoffs.is_empty():
+        return pl.DataFrame(schema=empty_schema)
+
+    peak_list = list(peak_hours)
+    night_list = list(NIGHT_HOURS)
+
+    joined = (
+        lf.filter(pl.col("active_kwh").is_not_null())
+        .select(
+            pl.col("household_id").cast(pl.String).str.strip_chars().alias("household_id"),
+            pl.col("timestamp").cast(pl.Datetime("us")).alias("timestamp"),
+            pl.col("active_kwh").clip(lower_bound=0.0).alias("active_kwh"),
+        )
+        .join(normalized_cutoffs.lazy(), on="household_id", how="inner")
+        .filter(pl.col("timestamp") < pl.col("cycle_date"))
+        .with_columns(
+            pl.col("timestamp").dt.hour().cast(pl.Int32).alias("hour"),
+            pl.col("timestamp").dt.date().alias("date"),
+            pl.col("timestamp").dt.quarter().cast(pl.Int32).alias("quarter_bucket"),
+            (pl.col("timestamp").dt.weekday() >= 6).alias("is_weekend"),
+        )
+    )
+
+    q_keys = ["household_id", "cycle_date", "quarter_bucket", "is_weekend", "hour"]
+    r_keys = ["household_id", "cycle_date", "is_weekend", "hour"]
+    h_keys = ["household_id", "cycle_date", "hour"]
+
+    scored = (
+        joined.with_columns(
+            pl.len().over(q_keys).alias("_q_n"),
+            pl.col("active_kwh").median().over(q_keys).alias("_q_med"),
+            pl.len().over(r_keys).alias("_r_n"),
+            pl.col("active_kwh").median().over(r_keys).alias("_r_med"),
+            pl.col("active_kwh").median().over(h_keys).alias("_h_med"),
+        )
+        .with_columns(
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_q_med"))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_r_med"))
+            .otherwise(pl.col("_h_med"))
+            .alias("expected_kwh")
+        )
+        .with_columns((pl.col("active_kwh") - pl.col("expected_kwh")).abs().alias("_abs_dev"))
+        .with_columns(
+            pl.when(pl.col("_q_n") >= 4)
+            .then(pl.col("_abs_dev").median().over(q_keys))
+            .when(pl.col("_r_n") >= 2)
+            .then(pl.col("_abs_dev").median().over(r_keys))
+            .otherwise(pl.col("_abs_dev").median().over(h_keys))
+            .alias("mad_kwh")
+        )
+        .with_columns(
+            pl.max_horizontal(
+                MAD_SIGMA_FACTOR * pl.col("mad_kwh"),
+                0.05 * pl.max_horizontal(pl.col("expected_kwh"), pl.lit(0.08)),
+            ).alias("_robust_scale")
+        )
+        .with_columns(
+            (
+                ((pl.col("active_kwh") - pl.col("expected_kwh")) / pl.col("_robust_scale")).abs()
+                > MAD_ANOMALY_THRESHOLD
+            ).alias("is_anomaly_reading")
+        )
+        .collect()
+    )
+
+    if scored.is_empty():
+        return normalized_cutoffs.with_columns(
+            pl.lit(0, dtype=pl.Int64).alias("hours_observed"),
+            pl.lit(0.0, dtype=pl.Float64).alias("monthly_kwh"),
+            pl.lit(0.0, dtype=pl.Float64).alias("peak_share"),
+            pl.lit(0.0, dtype=pl.Float64).alias("load_factor"),
+            pl.lit(0.0, dtype=pl.Float64).alias("night_base_ratio"),
+            pl.lit(0.0, dtype=pl.Float64).alias("volatility_cv"),
+            pl.lit(0.0, dtype=pl.Float64).alias("anomaly_rate"),
+        ).sort(["household_id", "cycle_date"])
+
+    daily_stats = (
+        scored.group_by(["household_id", "cycle_date", "date"])
+        .agg(pl.col("active_kwh").sum().alias("_daily_kwh"))
+        .group_by(["household_id", "cycle_date"])
+        .agg(
+            pl.col("_daily_kwh").mean().fill_null(0.0).alias("_daily_mean"),
+            pl.col("_daily_kwh").std().fill_null(0.0).alias("_daily_std"),
+        )
+    )
+
+    aggregated = (
+        scored.group_by(["household_id", "cycle_date"])
+        .agg(
+            pl.len().cast(pl.Int64).alias("hours_observed"),
+            pl.col("date").n_unique().alias("_days_observed"),
+            pl.col("active_kwh").sum().alias("_total_kwh"),
+            pl.col("active_kwh").mean().alias("_mean_kwh"),
+            pl.col("active_kwh").max().alias("_max_kwh"),
+            pl.col("active_kwh")
+            .filter(pl.col("hour").is_in(peak_list))
+            .sum()
+            .fill_null(0.0)
+            .alias("_peak_kwh"),
+            pl.col("active_kwh")
+            .filter(pl.col("hour").is_in(night_list))
+            .quantile(0.10, interpolation="linear")
+            .fill_null(0.0)
+            .alias("_night_p10_kwh"),
+            pl.col("is_anomaly_reading").sum().cast(pl.Int64).alias("_anomaly_count"),
+        )
+        .join(daily_stats, on=["household_id", "cycle_date"], how="left")
+        .with_columns(
+            pl.when(pl.col("_total_kwh") > 0.0)
+            .then(pl.col("_mean_kwh") * HOURS_PER_MONTH)
+            .otherwise(0.0)
+            .alias("monthly_kwh"),
+            pl.when(pl.col("_total_kwh") > 0.0)
+            .then((pl.col("_peak_kwh") / pl.col("_total_kwh")).clip(0.0, 1.0))
+            .otherwise(0.0)
+            .alias("peak_share"),
+            pl.when(pl.col("_max_kwh") > 0.0)
+            .then((pl.col("_mean_kwh") / pl.col("_max_kwh")).clip(0.0, 1.0))
+            .otherwise(0.0)
+            .alias("load_factor"),
+            pl.when(pl.col("_mean_kwh") > 0.0)
+            .then((pl.col("_night_p10_kwh") / pl.col("_mean_kwh")).clip(lower_bound=0.0))
+            .otherwise(0.0)
+            .alias("night_base_ratio"),
+            pl.when((pl.col("_daily_mean") > 0.0) & (pl.col("_days_observed") >= 2))
+            .then((pl.col("_daily_std") / pl.col("_daily_mean")).clip(lower_bound=0.0))
+            .otherwise(0.0)
+            .alias("volatility_cv"),
+            pl.when(pl.col("hours_observed") > 0)
+            .then(pl.col("_anomaly_count") / pl.col("hours_observed"))
+            .otherwise(0.0)
+            .alias("anomaly_rate"),
+        )
+        .select(
+            "household_id",
+            "cycle_date",
+            "hours_observed",
+            "monthly_kwh",
+            "peak_share",
+            "load_factor",
+            "night_base_ratio",
+            "volatility_cv",
+            "anomaly_rate",
+        )
+    )
+
+    return (
+        normalized_cutoffs.join(aggregated, on=["household_id", "cycle_date"], how="left")
+        .with_columns(
+            pl.col("hours_observed").fill_null(0),
+            pl.col("monthly_kwh").fill_null(0.0),
+            pl.col("peak_share").fill_null(0.0),
+            pl.col("load_factor").fill_null(0.0),
+            pl.col("night_base_ratio").fill_null(0.0),
+            pl.col("volatility_cv").fill_null(0.0),
+            pl.col("anomaly_rate").fill_null(0.0),
+        )
+        .sort(["household_id", "cycle_date"])
     )
