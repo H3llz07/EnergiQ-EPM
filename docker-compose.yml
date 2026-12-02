@@ -10,10 +10,10 @@ services:
       OUTPUTS_PATH: /app/outputs
       CONFIG_PATH: /app/configs
       DATASET_MODE: ${DATASET_MODE:-synthetic_demo}
-      ALLOWED_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173","http://localhost:8080"]'
+      ALLOWED_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173","http://localhost:8080","http://127.0.0.1:8080"]'
     volumes:
-      - ./data/processed:/app/data/processed:ro
-      - ./outputs:/app/outputs:ro
+      - ./data/processed:/app/data/processed
+      - ./outputs:/app/outputs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 15s
