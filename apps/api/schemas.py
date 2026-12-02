@@ -12,6 +12,7 @@ QuestionKey = Literal["why_ice", "why_offers", "el_nino_impact", "tariff_shock"]
 class HealthResponse(BaseModel):
     status: str = "ok"
     version: str
+    artifacts_ready: bool = False
 
 
 class WeightSensitivityRow(BaseModel):
@@ -34,6 +35,14 @@ class PaymentModelFeature(BaseModel):
     importance: float
 
 
+class ModelBenchmarkEntry(BaseModel):
+    model_name: str
+    roc_auc: float | None = None
+    pr_auc: float | None = None
+    brier_score: float | None = None
+    selected: bool = False
+
+
 class PaymentModelSummary(BaseModel):
     supervised_model_used: bool = False
     model_name: str = "heuristic_fallback"
@@ -44,6 +53,7 @@ class PaymentModelSummary(BaseModel):
     pr_auc: float | None = None
     brier_score: float | None = None
     top_features: list[PaymentModelFeature] = Field(default_factory=list)
+    model_benchmark: list[ModelBenchmarkEntry] | None = None
 
 
 class CorrelationFinding(BaseModel):
@@ -56,6 +66,7 @@ class CorrelationFinding(BaseModel):
     method: str = "spearman"
     coefficient: float
     p_value: float | None = None
+    q_value: float | None = None
     strength: str
     direction: str
     sample_size: int
@@ -74,6 +85,7 @@ class AuditKeyFinding(BaseModel):
 
 class DataStatusResponse(BaseModel):
     dataset_mode: DatasetMode
+    default_household_id: str | None = None
     total_households: int
     sufficient_households: int
     insufficient_households: int

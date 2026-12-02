@@ -119,6 +119,17 @@
             ],
             "title": "P Value"
           },
+          "q_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q Value"
+          },
           "sample_size": {
             "title": "Sample Size",
             "type": "integer"
@@ -202,6 +213,17 @@
             ],
             "title": "Dataset Mode",
             "type": "string"
+          },
+          "default_household_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Household Id"
           },
           "generated_at": {
             "title": "Generated At",
@@ -584,6 +606,11 @@
       },
       "HealthResponse": {
         "properties": {
+          "artifacts_ready": {
+            "default": false,
+            "title": "Artifacts Ready",
+            "type": "boolean"
+          },
           "status": {
             "default": "ok",
             "title": "Status",
@@ -1098,6 +1125,57 @@
         "title": "IceSubIndices",
         "type": "object"
       },
+      "ModelBenchmarkEntry": {
+        "properties": {
+          "brier_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Score"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "pr_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Auc"
+          },
+          "roc_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roc Auc"
+          },
+          "selected": {
+            "default": false,
+            "title": "Selected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model_name"
+        ],
+        "title": "ModelBenchmarkEntry",
+        "type": "object"
+      },
       "PaymentModelFeature": {
         "properties": {
           "feature": {
@@ -1138,6 +1216,20 @@
             "default": 0,
             "title": "Cv Folds",
             "type": "integer"
+          },
+          "model_benchmark": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ModelBenchmarkEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Benchmark"
           },
           "model_mode": {
             "default": "cross_sectional_fallback",
@@ -1896,6 +1988,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 120,
                   "type": "string"
                 },
                 {
