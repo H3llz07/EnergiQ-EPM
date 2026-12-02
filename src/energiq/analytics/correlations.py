@@ -309,6 +309,15 @@ def _build_key_findings(
         peak_win_pct = (peak_win_kwh / total_day_kwh) * 100.0
         p_start = min(peak_hours)
         p_end = max(peak_hours) + 1
+        unit_tariff = 770.0
+        if "active_unit_cop" in suff_df.columns:
+            valid_units = suff_df.filter(
+                pl.col("active_unit_cop").is_not_null() & (pl.col("active_unit_cop") > 0.0)
+            )
+            if not valid_units.is_empty():
+                unit_tariff = float(valid_units["active_unit_cop"].median() or 770.0)
+        peak_month_kwh = peak_win_kwh * 30.0
+        peak_month_cop = peak_month_kwh * unit_tariff
         findings.append(
             {
                 "key": "hourly_peak_concentration",
@@ -316,7 +325,9 @@ def _build_key_findings(
                 "headline": f"Hora crítica a las {peak_h:02d}:00 ({ratio:.1f}x sobre el valle)",
                 "detail": (
                     f"La ventana punta ({p_start:02d}:00–{p_end:02d}:00) concentra "
-                    f"{peak_win_pct:.1f}% del consumo diario medido en hogares suficientes."
+                    f"{peak_win_pct:.1f}% del consumo diario medido "
+                    f"({peak_month_kwh:,.0f} kWh/mes, ~${peak_month_cop:,.0f} COP/mes "
+                    "expuestos en punta)."
                 ),
                 "metric_label": "Relación pico / valle",
                 "metric_value": f"{ratio:.1f}x",
@@ -506,15 +517,18 @@ def compute_portfolio_correlations(
             "volatility_cv",
             "Volatilidad diaria (CV)",
         ),
-        (
-            "notifications_vs_mora",
-            "notificaciones",
-            "_notif_count",
-            "Notificaciones recibidas",
-            mora_col,
-            mora_label,
-        ),
     ]
+    if has_notifications:
+        specs.append(
+            (
+                "notifications_vs_mora",
+                "notificaciones",
+                "_notif_count",
+                "Notificaciones recibidas",
+                mora_col,
+                mora_label,
+            )
+        )
 
     correlations: list[dict[str, Any]] = []
     sep_rho = 0.0

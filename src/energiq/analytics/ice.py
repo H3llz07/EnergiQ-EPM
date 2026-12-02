@@ -246,13 +246,28 @@ def compute_ice_scores(
             suff_df, min_peer_group_size=min_peer_group_size
         )
 
-        peak_score = _stratified_peer_score(
-            suff_df["peak_share"].to_numpy(), peer_groups, higher_is_better=False
+        sin_peak_score = _stratified_peer_score(
+            suff_df["peak_share"].fill_null(0.0).to_numpy(),
+            peer_groups,
+            higher_is_better=False,
         )
         lf_score = _stratified_peer_score(
-            suff_df["load_factor"].to_numpy(), peer_groups, higher_is_better=True
+            suff_df["load_factor"].fill_null(0.0).to_numpy(),
+            peer_groups,
+            higher_is_better=True,
         )
-        curva_punta = 0.70 * peak_score + 0.30 * lf_score
+        if (
+            "personal_peak_share" in suff_df.columns
+            and suff_df["personal_peak_share"].drop_nulls().len() > 0
+        ):
+            personal_peak_score = _stratified_peer_score(
+                suff_df["personal_peak_share"].fill_null(0.0).to_numpy(),
+                peer_groups,
+                higher_is_better=False,
+            )
+            curva_punta = 0.45 * sin_peak_score + 0.25 * personal_peak_score + 0.30 * lf_score
+        else:
+            curva_punta = 0.70 * sin_peak_score + 0.30 * lf_score
 
         vol_score = _stratified_peer_score(
             suff_df["volatility_cv"].to_numpy(), peer_groups, higher_is_better=False
@@ -342,10 +357,25 @@ def compute_ice_scores(
             "casos sin cobertura."
         )
         if not peer_stratification_used:
-            assumptions.append(
-                f"Estratificación por estrato desactivada (cohorte global N={suff_df.height} "
-                f"< min_peer_group_size={min_peer_group_size})."
+            has_valid_stratum = (
+                "stratum" in suff_df.columns
+                and suff_df.filter(
+                    pl.col("stratum").is_not_null()
+                    & (pl.col("stratum").cast(pl.String).str.strip_chars() != "")
+                ).height
+                > 0
             )
+            if not has_valid_stratum:
+                assumptions.append(
+                    "Estratificación por estrato desactivada (variable 'stratum' ausente por "
+                    f"protección de datos; evaluación sobre cohorte global N={suff_df.height})."
+                )
+            else:
+                assumptions.append(
+                    "Estratificación por estrato desactivada (ningún estrato alcanza soporte "
+                    f">= min_peer_group_size={min_peer_group_size}; evaluación sobre cohorte "
+                    f"global N={suff_df.height})."
+                )
         if "monthly_kwh" in suff_df.columns and suff_df.height >= 3:
             kwh_arr = suff_df["monthly_kwh"].fill_null(0.0).to_numpy()
             if np.std(kwh_arr) > 1e-12 and np.std(base_ice) > 1e-12:

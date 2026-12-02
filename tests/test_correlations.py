@@ -235,10 +235,13 @@ def test_compute_portfolio_correlations_handles_missing_notifications_and_consta
     assert spikes_corr["p_value"] is None
     assert spikes_corr["strength"] == "nula"
 
-    notif_corr = next(c for c in res.correlations if c["key"] == "notifications_vs_mora")
-    assert notif_corr["coefficient"] == 0.0
-    assert notif_corr["p_value"] is None
-    assert notif_corr["direction"] == "neutra"
+    # notifications_vs_mora must be omitted completely when notifications_df is None
+    assert "notifications_vs_mora" not in {c["key"] for c in res.correlations}
+
+    # key_findings must include concrete kWh and COP economic/energy magnitude
+    all_details = " ".join(f"{f['headline']} {f['detail']}" for f in res.key_findings)
+    assert "kWh" in all_details
+    assert "COP" in all_details
 
 
 def test_compute_portfolio_correlations_handles_small_sample_gracefully() -> None:

@@ -140,3 +140,30 @@ def test_ice_peer_score_smooths_tails_without_literal_zero_or_hundred() -> None:
     assert float(asc.min()) >= 2.0 and float(asc.max()) <= 98.0
     assert float(desc.min()) >= 2.0 and float(desc.max()) <= 98.0
     assert any("suavizado" in msg.lower() for msg in res.assumptions)
+
+
+def test_ice_24h_curva_punta_recalibration_and_missing_stratum_assumption() -> None:
+    base = _sample_features(with_quality=True).head(22)
+    with_24h = base.with_columns((0.18 + (pl.col("peak_share") * 0.5)).alias("personal_peak_share"))
+    res_a = compute_ice_scores(with_24h, min_peer_group_size=15)
+
+    assert res_a.peer_stratification_used is False
+    assert any("protección de datos" in msg.lower() for msg in res_a.assumptions)
+    assert any("cohorte global" in msg.lower() for msg in res_a.assumptions)
+    assert not any("< min_peer_group_size" in msg for msg in res_a.assumptions)
+    assert all(row["spearman_rho"] >= 0.85 for row in res_a.sensitivity)
+
+    # Shifting personal_peak_share must affect curva_punta cleanly
+    shifted = with_24h.with_columns(
+        (1.0 - pl.col("personal_peak_share")).alias("personal_peak_share")
+    )
+    res_b = compute_ice_scores(shifted, min_peer_group_size=15)
+    assert res_a.scores["curva_punta"].to_list() != res_b.scores["curva_punta"].to_list()
+
+    # When stratum IS present but groups are < min_peer_group_size, mention min_peer_group_size
+    with_small_strata = with_24h.with_columns(
+        (pl.int_range(pl.len()) % 3 + 1).cast(pl.String).alias("stratum")
+    )
+    res_strata = compute_ice_scores(with_small_strata, min_peer_group_size=15)
+    assert any("min_peer_group_size=15" in msg for msg in res_strata.assumptions)
+    assert not any("N=22 < min_peer_group_size" in msg for msg in res_strata.assumptions)

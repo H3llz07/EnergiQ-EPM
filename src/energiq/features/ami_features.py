@@ -170,6 +170,7 @@ class AmiFeaturesResult:
 def extract_ami_features(
     ami_frame: pl.LazyFrame | pl.DataFrame,
     peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    billing_df: pl.DataFrame | None = None,
 ) -> AmiFeaturesResult:
     """Extract size-invariant AMI features, 24h profiles, and regime-aware MAD anomalies."""
     lf = ami_frame.lazy() if isinstance(ami_frame, pl.DataFrame) else ami_frame
@@ -232,6 +233,17 @@ def extract_ami_features(
                 "solar_export_share": pl.Float64,
                 "short_spike_intensity": pl.Float64,
                 "reactive_intensity": pl.Float64,
+                "personal_peak_hour": pl.Int32,
+                "personal_peak_kw": pl.Float64,
+                "personal_peak_share": pl.Float64,
+                "daytime_share": pl.Float64,
+                "peak_regime": pl.String,
+                "creg_meta_daily_kwh": pl.Float64,
+                "creg_recent_daily_kwh": pl.Float64,
+                "creg_ratio_pct": pl.Float64,
+                "creg_band": pl.String,
+                "creg_excess_kwh_month": pl.Float64,
+                "creg_surcharge_factor": pl.Float64,
             }
         )
         empty_profiles = pl.DataFrame(
@@ -318,16 +330,137 @@ def extract_ami_features(
         .sort(["household_id", "hour"])
     )
 
-    # 4. Daily totals for true day-to-day volatility (not raw hourly CV)
-    daily_stats = (
-        scored.group_by(["household_id", "date"])
-        .agg(pl.col("active_kwh").sum().alias("_daily_kwh"))
-        .group_by("household_id")
-        .agg(
-            pl.col("_daily_kwh").mean().fill_null(0.0).alias("_daily_mean"),
-            pl.col("_daily_kwh").std().fill_null(0.0).alias("_daily_std"),
+    # 4. Daily totals for true day-to-day volatility (not raw hourly CV) and CREG 101 120
+    daily_totals = scored.group_by(["household_id", "date"]).agg(
+        pl.col("active_kwh").sum().alias("_daily_kwh")
+    )
+    daily_stats = daily_totals.group_by("household_id").agg(
+        pl.col("_daily_kwh").mean().fill_null(0.0).alias("_daily_mean"),
+        pl.col("_daily_kwh").std().fill_null(0.0).alias("_daily_std"),
+    )
+
+    # 4a. Full 24h spectrum metrics from guaranteed 0..23 hourly_profiles
+    peak_hour_df = (
+        hourly_profiles.sort(
+            ["household_id", "household_kwh", "hour"],
+            descending=[False, True, False],
+        )
+        .group_by("household_id", maintain_order=True)
+        .first()
+        .select(
+            pl.col("household_id"),
+            pl.when(pl.col("household_kwh") > 0.0)
+            .then(pl.col("hour"))
+            .otherwise(0)
+            .cast(pl.Int32)
+            .alias("personal_peak_hour"),
+            pl.col("household_kwh").round(4).alias("personal_peak_kw"),
         )
     )
+    spectrum_24h = (
+        hourly_profiles.join(peak_hour_df, on="household_id", how="left")
+        .with_columns(
+            (((pl.col("hour") - pl.col("personal_peak_hour")) % 24).is_in([0, 1, 23])).alias(
+                "_in_personal_3h"
+            ),
+            pl.col("hour").is_between(6, 17).alias("_in_daytime"),
+        )
+        .group_by("household_id")
+        .agg(
+            pl.col("personal_peak_hour").first().alias("personal_peak_hour"),
+            pl.col("personal_peak_kw").first().alias("personal_peak_kw"),
+            pl.col("normalized_share")
+            .filter(pl.col("_in_personal_3h"))
+            .sum()
+            .fill_null(0.0)
+            .clip(0.0, 1.0)
+            .alias("personal_peak_share"),
+            pl.col("normalized_share")
+            .filter(pl.col("_in_daytime"))
+            .sum()
+            .fill_null(0.0)
+            .clip(0.0, 1.0)
+            .alias("daytime_share"),
+        )
+        .with_columns(
+            pl.when(pl.col("personal_peak_hour").is_in(peak_list))
+            .then(pl.lit("punta_sin"))
+            .when(pl.col("personal_peak_hour").is_between(0, 5))
+            .then(pl.lit("madrugada"))
+            .when(pl.col("personal_peak_hour").is_between(6, 11))
+            .then(pl.lit("manana"))
+            .when(pl.col("personal_peak_hour").is_between(12, 17))
+            .then(pl.lit("tarde"))
+            .otherwise(pl.lit("noche_tardia"))
+            .alias("peak_regime")
+        )
+    )
+
+    # 4b. CREG 101 120 de 2026 individual baseline (median of last 12 months) vs last 30 days
+    monthly_daily = (
+        daily_totals.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("_ym"))
+        .group_by(["household_id", "_ym"])
+        .agg(pl.col("_daily_kwh").mean().alias("_ym_daily_kwh"))
+        .sort(["household_id", "_ym"], descending=[False, True])
+        .with_columns(pl.int_range(pl.len()).over("household_id").alias("_ym_rank"))
+        .filter(pl.col("_ym_rank") < 12)
+        .group_by("household_id")
+        .agg(pl.col("_ym_daily_kwh").median().fill_null(0.0).alias("creg_meta_daily_kwh"))
+    )
+    recent_30d = (
+        daily_totals.with_columns(pl.col("date").max().over("household_id").alias("_max_date"))
+        .filter(pl.col("date") >= (pl.col("_max_date") - pl.duration(days=29)))
+        .group_by("household_id")
+        .agg(pl.col("_daily_kwh").mean().fill_null(0.0).alias("creg_recent_daily_kwh"))
+    )
+    creg_stats = (
+        monthly_daily.join(recent_30d, on="household_id", how="left")
+        .with_columns(
+            pl.col("creg_meta_daily_kwh").round(4),
+            pl.col("creg_recent_daily_kwh").fill_null(0.0).round(4),
+        )
+        .with_columns(
+            pl.when(pl.col("creg_meta_daily_kwh") > 0.0)
+            .then(((pl.col("creg_recent_daily_kwh") / pl.col("creg_meta_daily_kwh")) * 100.0))
+            .otherwise(0.0)
+            .round(2)
+            .alias("creg_ratio_pct"),
+            pl.when(pl.col("creg_meta_daily_kwh") > 0.0)
+            .then(
+                pl.max_horizontal(
+                    pl.lit(0.0),
+                    (pl.col("creg_recent_daily_kwh") - 1.10 * pl.col("creg_meta_daily_kwh")) * 30.0,
+                )
+            )
+            .otherwise(0.0)
+            .round(2)
+            .alias("creg_excess_kwh_month"),
+        )
+        .with_columns(
+            pl.when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") < 90.0))
+            .then(pl.lit("credito_lt_90"))
+            .when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") > 110.0))
+            .then(pl.lit("recargo_gt_110"))
+            .otherwise(pl.lit("neutral_90_110"))
+            .alias("creg_band")
+        )
+    )
+    if (
+        billing_df is not None
+        and not billing_df.is_empty()
+        and {"household_id", "subsidy_cop"}.issubset(set(billing_df.columns))
+    ):
+        sub_df = billing_df.group_by("household_id").agg(
+            pl.when(pl.col("subsidy_cop").fill_null(0.0).max() > 0.0)
+            .then(1.30)
+            .otherwise(1.50)
+            .alias("creg_surcharge_factor")
+        )
+        creg_stats = creg_stats.join(sub_df, on="household_id", how="left").with_columns(
+            pl.col("creg_surcharge_factor").fill_null(1.30)
+        )
+    else:
+        creg_stats = creg_stats.with_columns(pl.lit(1.30).alias("creg_surcharge_factor"))
 
     if has_voltage:
         pos_v = pl.when(pl.col("voltage_v") > 0.0).then(pl.col("voltage_v")).otherwise(None)
@@ -410,6 +543,8 @@ def extract_ami_features(
         scored.group_by("household_id")
         .agg(agg_exprs)
         .join(daily_stats, on="household_id", how="left")
+        .join(spectrum_24h, on="household_id", how="left")
+        .join(creg_stats, on="household_id", how="left")
         .with_columns(
             pl.when(
                 (pl.col("hours_observed") >= MIN_SUFFICIENT_HOURS) & (pl.col("total_kwh") > 0.0)
@@ -494,6 +629,17 @@ def extract_ami_features(
             "solar_export_share",
             "short_spike_intensity",
             "reactive_intensity",
+            "personal_peak_hour",
+            "personal_peak_kw",
+            "personal_peak_share",
+            "daytime_share",
+            "peak_regime",
+            "creg_meta_daily_kwh",
+            "creg_recent_daily_kwh",
+            "creg_ratio_pct",
+            "creg_band",
+            "creg_excess_kwh_month",
+            "creg_surcharge_factor",
         )
         .sort("household_id")
     )

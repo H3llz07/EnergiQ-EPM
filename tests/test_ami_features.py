@@ -59,6 +59,10 @@ def test_ami_features_size_invariance_and_normalized_curve() -> None:
 
     assert row_double["monthly_kwh"] == pytest.approx(row_base["monthly_kwh"] * 2.0, rel=1e-6)
     assert row_double["peak_share"] == pytest.approx(row_base["peak_share"], rel=1e-6)
+    assert row_double["personal_peak_share"] == pytest.approx(
+        row_base["personal_peak_share"], rel=1e-6
+    )
+    assert row_double["daytime_share"] == pytest.approx(row_base["daytime_share"], rel=1e-6)
     assert row_double["load_factor"] == pytest.approx(row_base["load_factor"], rel=1e-6)
     assert row_double["night_base_ratio"] == pytest.approx(row_base["night_base_ratio"], rel=1e-6)
     assert row_double["volatility_cv"] == pytest.approx(row_base["volatility_cv"], rel=1e-6)
@@ -309,3 +313,80 @@ def test_ami_features_hourly_profile_marks_recurrence_at_three_percent() -> None
     h10 = prof.filter(pl.col("hour") == 10).row(0, named=True)
     assert h14["is_anomaly"] is True
     assert h10["is_anomaly"] is False
+
+
+def test_ami_features_24h_spectrum_and_creg_101_120_bands() -> None:
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    # 150 days (5 calendar months) across 3 households:
+    # - HH_CREDIT: peak at hour 13 (tarde), months 1-4 = 10 kWh/day, last 30d = 7.5 kWh/day
+    # - HH_NEUTRAL: peak at hour 19 (punta_sin), steady 10 kWh/day (~100% -> neutral_90_110)
+    # - HH_SURCHARGE: peak at hour 23 (noche_tardia, wrap {22,23,0}), last 30d = 13 kWh/day
+    for day in range(150):
+        recent = day >= 120
+        for hour in range(24):
+            ts = start + timedelta(days=day, hours=hour)
+            # HH_CREDIT (total/day = 10.0 baseline, 7.5 recent)
+            c_base = 2.0 if hour == 13 else (10.0 - 2.0) / 23.0
+            rows.append(
+                {
+                    "household_id": "HH_CREDIT",
+                    "timestamp": ts,
+                    "active_kwh": c_base * (0.75 if recent else 1.0),
+                }
+            )
+            # HH_NEUTRAL (total/day = 10.0 steady)
+            n_base = 2.0 if hour == 19 else (10.0 - 2.0) / 23.0
+            rows.append({"household_id": "HH_NEUTRAL", "timestamp": ts, "active_kwh": n_base})
+            # HH_SURCHARGE (total/day = 10.0 baseline, 13.0 recent; peak at 23, wrap 22 & 0)
+            if hour == 23:
+                s_base = 2.5
+            elif hour in (22, 0):
+                s_base = 1.25
+            else:
+                s_base = (10.0 - 5.0) / 21.0
+            rows.append(
+                {
+                    "household_id": "HH_SURCHARGE",
+                    "timestamp": ts,
+                    "active_kwh": s_base * (1.30 if recent else 1.0),
+                }
+            )
+
+    billing_df = pl.DataFrame(
+        {
+            "household_id": ["HH_CREDIT", "HH_NEUTRAL", "HH_SURCHARGE"],
+            "subsidy_cop": [15000.0, 12000.0, 0.0],
+        }
+    )
+    res = extract_ami_features(
+        pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20], billing_df=billing_df
+    )
+    by_id = {r["household_id"]: r for r in res.household_features.iter_rows(named=True)}
+
+    credit = by_id["HH_CREDIT"]
+    assert credit["personal_peak_hour"] == 13
+    assert credit["peak_regime"] == "tarde"
+    assert credit["daytime_share"] > 0.50
+    assert credit["creg_band"] == "credito_lt_90"
+    assert credit["creg_ratio_pct"] == pytest.approx(75.0, abs=1.0)
+    assert credit["creg_excess_kwh_month"] == 0.0
+    assert credit["creg_surcharge_factor"] == pytest.approx(1.30)
+
+    neutral = by_id["HH_NEUTRAL"]
+    assert neutral["personal_peak_hour"] == 19
+    assert neutral["peak_regime"] == "punta_sin"
+    assert neutral["creg_band"] == "neutral_90_110"
+    assert neutral["creg_ratio_pct"] == pytest.approx(100.0, abs=1.0)
+    assert neutral["creg_excess_kwh_month"] == 0.0
+    assert neutral["creg_surcharge_factor"] == pytest.approx(1.30)
+
+    surcharge = by_id["HH_SURCHARGE"]
+    assert surcharge["personal_peak_hour"] == 23
+    assert surcharge["peak_regime"] == "noche_tardia"
+    # Circular 3h window {22, 23, 0} holds 5.0 / 10.0 = 0.50 of daily energy
+    assert surcharge["personal_peak_share"] == pytest.approx(0.50, abs=0.02)
+    assert surcharge["creg_band"] == "recargo_gt_110"
+    assert surcharge["creg_ratio_pct"] == pytest.approx(130.0, abs=1.0)
+    assert surcharge["creg_excess_kwh_month"] > 50.0
+    assert surcharge["creg_surcharge_factor"] == pytest.approx(1.50)

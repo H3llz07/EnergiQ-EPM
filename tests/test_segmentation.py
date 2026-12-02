@@ -118,6 +118,7 @@ def test_segmentation_reproducible_silhouette_and_canonical_labels() -> None:
     assert insuff["segment_label"] == "Cobertura insuficiente"
 
     assert len(seg_1.silhouette_rows) == 4
+    assert seg_1.active_k == 4
     assert sum(row["count"] for row in seg_1.silhouette_rows) == 32
     assert "segment_avg_kwh" in seg_1.hourly_profiles.columns
     assert seg_1.hourly_profiles["segment_avg_kwh"].is_null().sum() == 0
@@ -139,4 +140,15 @@ def test_segmentation_avoids_singletons_on_small_cohort_n22() -> None:
 
     seg = segment_households(ice_res.scores, hourly, n_clusters=4)
     assert len(seg.silhouette_rows) in (3, 4)
+    assert seg.active_k == len(seg.silhouette_rows)
     assert all(row["count"] >= 3 for row in seg.silhouette_rows)
+
+
+def test_segmentation_6d_feature_matrix_with_24h_metrics() -> None:
+    from energiq.analytics.segmentation import _build_feature_matrix
+
+    feats, hourly = _build_archetype_cohort()
+    ice_res = compute_ice_scores(feats)
+    suff = ice_res.scores.filter(pl.col("coverage_status") == "sufficient")
+    mat = _build_feature_matrix(suff, hourly)
+    assert mat.shape == (32, 6)
