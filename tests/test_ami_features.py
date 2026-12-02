@@ -284,3 +284,28 @@ def test_ami_features_filters_solar_cloud_noise_low_jitter_and_sorts_by_severity
     assert prosumer_events.row(0, named=True)["observed_kwh"] == pytest.approx(2.4, abs=1e-3)
     drops = prosumer_events.filter(pl.col("observed_kwh") == 0.0)
     assert drops.height == 2
+
+
+def test_ami_features_hourly_profile_marks_recurrence_at_three_percent() -> None:
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    # 90 days = 2160 hours:
+    # - Hour 14 has 3 severe spikes (3/90 = 3.33% >= 3% & sum=3 >= 3) -> True
+    # - Hour 10 has 2 severe spikes (2/90 = 2.22% < 3% & sum=2 < 3) -> False
+    for idx in range(90 * 24):
+        ts = start + timedelta(hours=idx)
+        day = idx // 24
+        hour = ts.hour
+        active = 0.20 + 0.01 * (day % 3 - 1)
+        if hour == 14 and day in (5, 35, 65):
+            active = 2.50
+        if hour == 10 and day in (10, 50):
+            active = 2.50
+        rows.append({"household_id": "HH_90D", "timestamp": ts, "active_kwh": active})
+
+    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20])
+    prof = res.hourly_profiles
+    h14 = prof.filter(pl.col("hour") == 14).row(0, named=True)
+    h10 = prof.filter(pl.col("hour") == 10).row(0, named=True)
+    assert h14["is_anomaly"] is True
+    assert h10["is_anomaly"] is False

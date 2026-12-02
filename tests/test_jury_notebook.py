@@ -32,6 +32,8 @@ def test_notebook_structure_eight_phases_and_clean_git_state() -> None:
     all_code = "\n".join(cell.source for cell in code_cells)
     assert "ENERGIQ_ALLOW_DEMO" in all_code
     assert "data" in all_code and "epm" in all_code
+    assert "isotónica" not in markdown_text.lower()
+    assert all_code.count("load_raw_tables(") == 1
 
 
 def test_notebook_strict_epm_mode_fails_without_allow_demo(
@@ -98,6 +100,7 @@ def test_notebook_smoke_execution_produces_seven_charts_and_html_export(
     html_text = html_report_path.read_text(encoding="utf-8")
     assert "data:image/png;base64," in html_text
     assert "Fase 8" in html_text
+    assert "Paridad BH-FDR Notebook vs. audit_metrics.json: OK (100%)" in html_text
 
     # Ensure source notebook in repo remained untouched (zero outputs)
     source_nb = nbformat.read(NOTEBOOK_PATH, as_version=4)

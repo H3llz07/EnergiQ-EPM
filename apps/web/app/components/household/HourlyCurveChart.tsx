@@ -15,7 +15,7 @@ import {
 } from "recharts";
 import type { HouseholdDetailResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getPeakWindowMeta } from "~/lib/chart-helpers";
-import { formatDec1, formatDec2 } from "~/lib/format";
+import { formatDec1, formatDec2, formatInt } from "~/lib/format";
 import { shouldAnimateCharts } from "~/lib/motion";
 
 interface HourlyCurveChartProps {
@@ -99,9 +99,15 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
     [household.hourly_curve],
   );
 
+  const hasRecurrentAnomalies = useMemo(
+    () => chartData.some((d) => d.anomalyKw !== null),
+    [chartData],
+  );
+
   return (
     <section
       id="curva-24h"
+      data-has-recurrent-anomalies={String(hasRecurrentAnomalies)}
       className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
@@ -111,7 +117,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
           </h2>
           <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
             Comparativa de potencia promedio horaria (kW) con marcadores en franjas donde el medidor
-            AMI detectó anomalías (MAD).
+            AMI detectó anomalías recurrentes (≥ 3%, MAD).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -119,9 +125,9 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
             Ventana punta {peakWindowText}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-risk-high-bg border border-risk-high-border px-2.5 py-1 font-semibold text-risk-high tabular-nums">
-            {anomalyTotal}{" "}
+            {formatInt(anomalyTotal)}{" "}
             {anomalyTotal === 1 ? "anomalía severa" : "anomalías severas"}
-            {household.days_observed != null && ` · en ${household.days_observed} días`}
+            {household.days_observed != null && ` · en ${formatInt(household.days_observed)} días`}
           </span>
         </div>
       </div>
@@ -192,15 +198,17 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               isAnimationActive={shouldAnimateCharts()}
               animationDuration={350}
             />
-            <Scatter
-              dataKey="anomalyKw"
-              fill="#C94A38"
-              stroke="#FFFFFF"
-              strokeWidth={2}
-              tooltipType="none"
-              isAnimationActive={shouldAnimateCharts()}
-              animationDuration={350}
-            />
+            {hasRecurrentAnomalies && (
+              <Scatter
+                dataKey="anomalyKw"
+                fill="#C94A38"
+                stroke="#FFFFFF"
+                strokeWidth={2}
+                tooltipType="none"
+                isAnimationActive={shouldAnimateCharts()}
+                animationDuration={350}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

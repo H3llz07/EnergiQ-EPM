@@ -18,6 +18,8 @@ SOLAR_MIDDAY_MAX_HOUR = 16
 SOLAR_NET_ZERO_MEDIAN_KW = 0.02
 SOLAR_MIDDAY_MIN_DEV_KW = 0.25
 MAD_EPSILON = 1e-9
+HOUR_RECURRENCE_MIN_RATE = 0.03
+HOUR_RECURRENCE_MIN_COUNT = 3
 HOURS_PER_MONTH = 720.0
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
 
@@ -294,8 +296,8 @@ def extract_ami_features(
     raw_hourly = scored.group_by(["household_id", "hour"]).agg(
         pl.col("active_kwh").mean().alias("household_kwh"),
         (
-            (pl.col("is_anomaly_reading").mean() >= 0.05)
-            & (pl.col("is_anomaly_reading").sum() >= 3)
+            (pl.col("is_anomaly_reading").mean() >= HOUR_RECURRENCE_MIN_RATE)
+            & (pl.col("is_anomaly_reading").sum() >= HOUR_RECURRENCE_MIN_COUNT)
         ).alias("is_anomaly"),
     )
 
