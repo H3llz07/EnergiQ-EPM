@@ -27,7 +27,7 @@ import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
 import { getSegmentVisual } from "~/config/segments";
 import { apiClient, type DataStatusResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE } from "~/lib/chart-helpers";
-import { formatDec1, formatDec3, formatInt } from "~/lib/format";
+import { formatCop, formatDec1, formatDec2, formatDec3, formatInt } from "~/lib/format";
 import type { Route } from "./+types/epm.auditoria";
 
 const SUBINDEX_LABELS: Record<string, string> = {
@@ -39,6 +39,7 @@ const SUBINDEX_LABELS: Record<string, string> = {
 
 const MODEL_MODE_LABELS: Record<string, string> = {
   prospective_lag: "Validación temporal prospectiva (t-1 → t)",
+  panel_oof_groupkfold: "Panel OOF GroupKFold (sin fuga)",
   cross_sectional_fallback: "Modo transversal (un solo periodo)",
 };
 
@@ -161,12 +162,24 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
   }, [paymentModel]);
 
   const sweepEntries = Object.entries(status.silhouette_sweep ?? {});
+  const activeK = status.active_k || status.silhouette_rows.length || 4;
+  const hasNotifications = Boolean(status.has_notifications);
+  const visibleCorrelationCategories = useMemo(
+    () =>
+      CORRELATION_CATEGORIES.filter((cat) => hasNotifications || cat.id !== "notificaciones"),
+    [hasNotifications],
+  );
+  const billingAudit = status.billing_status_audit ?? {};
+  const billingReconciliation = status.billing_ami_reconciliation ?? null;
+  const externalReferences = status.external_references ?? [];
   const correlations = useMemo(() => status.correlations ?? [], [status.correlations]);
   const keyFindings = status.key_findings ?? [];
   const filteredCorrelations = useMemo(() => {
-    if (selectedCategory === "all") return correlations;
-    return correlations.filter((item) => item.category === selectedCategory);
-  }, [correlations, selectedCategory]);
+    const activeCat =
+      !hasNotifications && selectedCategory === "notificaciones" ? "all" : selectedCategory;
+    if (activeCat === "all") return correlations;
+    return correlations.filter((item) => item.category === activeCat);
+  }, [correlations, hasNotifications, selectedCategory]);
 
   return (
     <AppShell
@@ -454,6 +467,128 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                       </li>
                     </ul>
                   </section>
+
+                  <section className="lg:col-span-12 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-epm pb-3">
+                      <div>
+                        <h2 className="text-base font-bold text-ink">
+                          Auditoría de Facturación y Homologación (Facturas ↔ AMI)
+                        </h2>
+                        <p className="text-xs text-ink-muted mt-0.5">
+                          Política híbrida de estados &laquo;Cancelada&raquo;, definición de mora
+                          (&gt; 5 días) y conciliación energética contra lecturas horarias AMI.
+                        </p>
+                      </div>
+                      {typeof billingAudit.policy === "string" && billingAudit.policy.length > 0 && (
+                        <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2.5 py-1 text-[11px] font-semibold text-epm-deep">
+                          {billingAudit.policy}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4 text-xs">
+                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
+                        <p className="font-bold text-ink">Regla híbrida «Cancelada» y mora</p>
+                        {Object.keys(billingAudit).length > 0 ? (
+                          <ul className="space-y-1.5 text-ink-muted">
+                            <li className="flex justify-between gap-2">
+                              <span>Facturas retenidas / crudas</span>
+                              <strong className="text-ink">
+                                {formatInt(Number(billingAudit.retained_rows ?? 0))} /{" "}
+                                {formatInt(Number(billingAudit.raw_rows ?? 0))}
+                              </strong>
+                            </li>
+                            <li className="flex justify-between gap-2">
+                              <span>Cancelada sin pago (hermanas)</span>
+                              <strong className="text-ink">
+                                {formatInt(Number(billingAudit.cancelada_unpaid_excluded ?? 0))}{" "}
+                                excluidas sin pago
+                              </strong>
+                            </li>
+                            <li className="flex justify-between gap-2">
+                              <span>Cancelada pagadas con hermana / retenidas</span>
+                              <strong className="text-ink">
+                                {formatInt(
+                                  Number(billingAudit.cancelada_paid_with_sibling_excluded ?? 0),
+                                )}{" "}
+                                excluidas ·{" "}
+                                {formatInt(Number(billingAudit.cancelada_paid_retained ?? 0))}{" "}
+                                retenidas
+                              </strong>
+                            </li>
+                          </ul>
+                        ) : (
+                          <p className="text-ink-muted">
+                            Sin desglose crudo de facturas disponible en esta corrida.
+                          </p>
+                        )}
+                        {paymentModel?.target_definition && (
+                          <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
+                            <strong>Definición mora:</strong> {paymentModel.target_definition}
+                          </p>
+                        )}
+                        {paymentModel?.mora_cop_at_risk != null &&
+                          paymentModel.mora_cop_at_risk > 0 && (
+                            <p className="text-[11px] text-risk-high font-semibold">
+                              Cartera en riesgo estimada:{" "}
+                              {formatCop(paymentModel.mora_cop_at_risk)}
+                            </p>
+                          )}
+                      </div>
+
+                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
+                        <p className="font-bold text-ink">
+                          Conciliación kWh facturados vs. medidor AMI
+                        </p>
+                        {billingReconciliation ? (
+                          <>
+                            <ul className="space-y-1.5 text-ink-muted">
+                              <li className="flex justify-between gap-2">
+                                <span>Ciclos comparados</span>
+                                <strong className="text-ink">
+                                  {formatInt(billingReconciliation.cycles_compared)}
+                                </strong>
+                              </li>
+                              <li className="flex justify-between gap-2">
+                                <span>Razón mediana (P25–P75)</span>
+                                <strong className="text-epm-primary">
+                                  {billingReconciliation.median_ratio != null
+                                    ? formatDec2(billingReconciliation.median_ratio)
+                                    : "N/D"}{" "}
+                                  (
+                                  {billingReconciliation.p25_ratio != null
+                                    ? formatDec2(billingReconciliation.p25_ratio)
+                                    : "—"}
+                                  –
+                                  {billingReconciliation.p75_ratio != null
+                                    ? formatDec2(billingReconciliation.p75_ratio)
+                                    : "—"}
+                                  )
+                                </strong>
+                              </li>
+                              <li className="flex justify-between gap-2">
+                                <span>Diferencia absoluta media</span>
+                                <strong className="text-ink">
+                                  {billingReconciliation.mean_abs_diff_pct != null
+                                    ? `${formatDec1(billingReconciliation.mean_abs_diff_pct)}%`
+                                    : "N/D"}
+                                </strong>
+                              </li>
+                            </ul>
+                            {billingReconciliation.note && (
+                              <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
+                                {billingReconciliation.note}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-ink-muted">
+                            Sin ciclos conciliados disponibles en esta corrida.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </section>
                 </div>
               ),
             },
@@ -502,7 +637,8 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                         </div>
                         <p className="text-xs text-ink-muted mt-1">
                           Evaluación no paramétrica sobre hogares suficientes para validar invarianza
-                          de tamaño, señales NILM, notificaciones y riesgo de pago.
+                          de tamaño, señales NILM
+                          {hasNotifications ? ", notificaciones" : ""} y riesgo de pago.
                         </p>
                       </div>
 
@@ -511,7 +647,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                         aria-label="Filtrar correlaciones por eje"
                         className="flex flex-wrap gap-1.5"
                       >
-                        {CORRELATION_CATEGORIES.map((cat) => {
+                        {visibleCorrelationCategories.map((cat) => {
                           const pressed = selectedCategory === cat.id;
                           return (
                             <button
@@ -732,7 +868,9 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                         <span className="text-2xl font-bold text-epm-primary tabular-nums">
                           {formatDec3(weightedGlobalSilhouette)}
                         </span>
-                        <p className="text-[11px] font-medium text-ink-muted">Global (k=4)</p>
+                        <p className="text-[11px] font-medium text-ink-muted">
+                          Global (k={activeK})
+                        </p>
                       </div>
                     </div>
 
@@ -743,7 +881,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                           <span
                             key={kLabel}
                             className={`rounded-full px-2.5 py-0.5 border font-semibold ${
-                              kLabel === "k=4"
+                              kLabel === `k=${activeK}`
                                 ? "bg-epm-tint border-[#CBE5D6] text-epm-deep"
                                 : "bg-canvas border-border-epm text-ink-muted"
                             }`}
@@ -833,6 +971,54 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                       </li>
                     ))}
                   </ul>
+
+                  {externalReferences.length > 0 && (
+                    <details className="rounded-xl border border-border-epm bg-canvas/60 p-4 space-y-3">
+                      <summary className="cursor-pointer select-none text-sm font-bold text-ink flex items-center justify-between gap-2">
+                        <span>Fuentes Regulatorias y Sectoriales (2022–2026)</span>
+                        <span className="text-xs font-semibold text-epm-primary tabular-nums">
+                          {formatInt(externalReferences.length)} fuentes
+                        </span>
+                      </summary>
+                      <div className="overflow-x-auto pt-2">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-border-epm text-ink-muted">
+                              <th className="py-2 pe-3 font-semibold">Área</th>
+                              <th className="py-2 pe-3 font-semibold">Entidad</th>
+                              <th className="py-2 pe-3 font-semibold">Documento</th>
+                              <th className="py-2 pe-3 font-semibold">Año</th>
+                              <th className="py-2 pe-3 font-semibold">Consulta</th>
+                              <th className="py-2 font-semibold">Justificación</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border-epm/70">
+                            {externalReferences.map((ref) => (
+                              <tr key={`${ref.entity}-${ref.document}`} className="align-top">
+                                <td className="py-2 pe-3 font-semibold text-ink">
+                                  {ref.decision_area}
+                                </td>
+                                <td className="py-2 pe-3 text-ink-muted">{ref.entity}</td>
+                                <td className="py-2 pe-3 font-medium text-epm-deep">
+                                  {ref.document}{" "}
+                                  <span className="text-[11px] text-ink-muted">
+                                    ({ref.source_domain})
+                                  </span>
+                                </td>
+                                <td className="py-2 pe-3 tabular-nums text-ink-muted">
+                                  {ref.year}
+                                </td>
+                                <td className="py-2 pe-3 tabular-nums text-ink-muted whitespace-nowrap">
+                                  {ref.consulted_at}
+                                </td>
+                                <td className="py-2 text-ink-muted">{ref.justification}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  )}
                 </section>
               ),
             },
