@@ -9,6 +9,8 @@ import { MotionProviders } from "~/components/MotionProviders";
 import { SectionTabs } from "~/components/SectionTabs";
 import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { AppStateProvider } from "~/context/AppStateContext";
+import { HourlyCurveChart, HourlyCurveTooltip } from "~/components/household/HourlyCurveChart";
+import { IceSummaryCard } from "~/components/household/IceSummaryCard";
 import {
   apiClient,
   type DataStatusResponse,
@@ -18,7 +20,7 @@ import {
 } from "~/lib/api/client";
 import EpmAuditoriaRoute from "~/routes/epm.auditoria";
 import EpmClientesRoute from "~/routes/epm.clientes";
-import EpmElNinoRoute from "~/routes/epm.el-nino";
+import EpmElNinoRoute, { ElNinoCurveTooltip } from "~/routes/epm.el-nino";
 import HouseholdDetailRoute, {
   ErrorBoundary as HouseholdErrorBoundary,
 } from "~/routes/hogar.$id";
@@ -158,6 +160,8 @@ function mockHouseholdDetail(id: string, offerId: string): HouseholdDetailRespon
       ],
     },
     monthly_kwh: 280,
+    days_observed: 30,
+    anomaly_total_count: 14,
     peak_hours: [18, 19, 20],
     hourly_curve: Array.from({ length: 24 }, (_, h) => ({
       hour: h,
@@ -742,5 +746,140 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("HourlyCurveTooltip and HourlyCurveChart render clean tooltip, anomaly counts, days_observed, and formatted timestamps", () => {
+    const hh = mockHouseholdDetail("H15", "OFF_1");
+    render(
+      <MotionProviders>
+        <div>
+          <HourlyCurveChart household={hh} />
+          <HourlyCurveTooltip
+            active={true}
+            householdId="H15"
+            segmentLabel="Pico nocturno marcado"
+            payload={[
+              {
+                payload: {
+                  label: "19:00",
+                  kw: 1.24,
+                  segmentAvgKw: 0.45,
+                  anomalyKw: 1.24,
+                },
+              },
+            ]}
+          />
+          <IceSummaryCard household={hh} />
+        </div>
+      </MotionProviders>,
+    );
+
+    expect(screen.getByText(/14 anomalías severas/i)).toBeInTheDocument();
+    expect(screen.getByText(/en 30 días/i)).toBeInTheDocument();
+    expect(screen.getByText(/Eventos más severos \(top 6 por \|Z-MAD\|\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/2026-10-05 · 19:00/i)).toBeInTheDocument();
+
+    expect(screen.getByText("Franja con anomalías recurrentes")).toBeInTheDocument();
+    expect(screen.getByText(/Hogar H15:/)).toBeInTheDocument();
+    expect(screen.getByText(/1,24 kW/)).toBeInTheDocument();
+    expect(screen.getByText(/Promedio Pico nocturno marcado:/)).toBeInTheDocument();
+    expect(screen.queryByText(/N\/D kW/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/kW kW/i)).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/Hora con anomalía/i)).toHaveLength(0);
+
+    // Peer-group relative smoothing micro-note in IceSummaryCard
+    expect(screen.getByText(/relativos al grupo par/i)).toBeInTheDocument();
+    expect(screen.getByText(/suavizado/i)).toBeInTheDocument();
+  });
+
+  it("ElNinoCurveTooltip and EpmElNinoRoute explain 65%/35% physics, adapt 3-segment grid, and display kW/hogar en punta", () => {
+    const sim: ElNinoSimulationResponse = {
+      dataset_mode: "epm_real",
+      preset: "ambicioso",
+      sample_households: 22,
+      sample_avoided_peak_mw: 0.01,
+      sample_saved_gwh: 0.02,
+      cohort_scale_households: 250000,
+      cohort_avoided_peak_mw: 28.4,
+      cohort_saved_gwh: 7.2,
+      avoided_peak_mw_ci90: { lower: 24.1, upper: 32.5 },
+      saved_gwh_ci90: { lower: 6.1, upper: 8.3 },
+      projected_high_risk_households: 18000,
+      protected_households_from_mora: 4200,
+      equivalent_peak_homes: 26000,
+      segment_contributions: [
+        {
+          segment: "eficiente_estable",
+          label: "Eficiente estable",
+          households_count: 14,
+          avg_peak_kw: 0.62,
+          avoided_peak_mw: 16.2,
+          share_pct: 57.0,
+        },
+        {
+          segment: "pico_nocturno",
+          label: "Pico nocturno marcado",
+          households_count: 5,
+          avg_peak_kw: 0.94,
+          avoided_peak_mw: 8.1,
+          share_pct: 28.5,
+        },
+        {
+          segment: "continuo_alto",
+          label: "Consumo continuo alto",
+          households_count: 3,
+          avg_peak_kw: 0.85,
+          avoided_peak_mw: 4.1,
+          share_pct: 14.5,
+        },
+      ],
+      peak_hours: [18, 19, 20],
+      hourly_curve: Array.from({ length: 24 }, (_, h) => ({
+        hour: h,
+        hour_label: `${String(h).padStart(2, "0")}:00`,
+        baseline_kw: 20,
+        flexible_kw: h >= 18 && h <= 20 ? 15 : 21,
+      })),
+      assumptions: ["Ventana punta oficial simulada: 18:00–21:00."],
+    };
+
+    const { container } = renderWithRouter(
+      <MotionProviders>
+        <div>
+          <EpmElNinoRoute loaderData={sim} params={{}} matches={[] as never} />
+          <ElNinoCurveTooltip
+            active={true}
+            payload={[
+              { payload: { label: "19:00", baselineMw: 120.5, flexibleMw: 98.2 } },
+            ]}
+          />
+          <ElNinoCurveTooltip
+            active={true}
+            payload={[
+              { payload: { label: "14:00", baselineMw: 80.0, flexibleMw: 84.5 } },
+            ]}
+          />
+          <ElNinoCurveTooltip
+            active={true}
+            payload={[
+              { payload: { label: "03:00", baselineMw: 40.0, flexibleMw: 40.0 } },
+            ]}
+          />
+        </div>
+      </MotionProviders>,
+      "/epm/el-nino",
+    );
+
+    expect(
+      screen.getByText(/35% ahorro neto y 65% carga desplazada a horario valle/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/14 hogares · 0,62 kW\/hogar en punta/i)).toBeInTheDocument();
+    expect(screen.getByText(/5 hogares · 0,94 kW\/hogar en punta/i)).toBeInTheDocument();
+    expect(container.querySelector(".xl\\:grid-cols-3")).not.toBeNull();
+    expect(container.querySelector(".xl\\:grid-cols-4")).toBeNull();
+
+    expect(screen.getByText("Recorte en punta")).toBeInTheDocument();
+    expect(screen.getByText("Carga desplazada a valle")).toBeInTheDocument();
+    expect(screen.getByText("Sin cambio (madrugada)")).toBeInTheDocument();
   });
 });

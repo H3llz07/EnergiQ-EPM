@@ -44,6 +44,60 @@ const PRESET_ORDER: Array<Exclude<PresetId, "personalizado">> = [
   "ambicioso",
 ];
 
+export interface ElNinoTooltipPayloadItem {
+  payload?: {
+    label: string;
+    baselineMw: number;
+    flexibleMw: number;
+  };
+}
+
+export interface ElNinoCurveTooltipProps {
+  active?: boolean;
+  payload?: ReadonlyArray<ElNinoTooltipPayloadItem>;
+}
+
+export function ElNinoCurveTooltip({ active, payload }: ElNinoCurveTooltipProps) {
+  if (!active || !payload?.length || !payload[0]?.payload) return null;
+  const { label, baselineMw, flexibleMw } = payload[0].payload;
+  const deltaMw = flexibleMw - baselineMw;
+  const deltaLabel =
+    deltaMw < -0.0005
+      ? "Recorte en punta"
+      : deltaMw > 0.0005
+        ? "Carga desplazada a valle"
+        : "Sin cambio (madrugada)";
+  const deltaText =
+    deltaMw > 0.0005
+      ? `+${formatDec2(deltaMw)} MW`
+      : deltaMw < -0.0005
+        ? `-${formatDec2(Math.abs(deltaMw))} MW`
+        : `${formatDec2(0)} MW`;
+
+  return (
+    <div style={CHART_TOOLTIP_STYLE} className="space-y-1.5 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-bold text-ink tabular-nums">{label}</span>
+        <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+          {deltaLabel}
+        </span>
+      </div>
+      <div className="space-y-0.5 tabular-nums">
+        <p className="text-ink-muted">
+          <span className="font-medium">Demanda base (MW):</span> {formatDec1(baselineMw)} MW
+        </p>
+        <p className="text-ink">
+          <span className="font-semibold text-epm-deep">Demanda con flexibilidad (MW):</span>{" "}
+          {formatDec1(flexibleMw)} MW
+        </p>
+        <p className="text-ink">
+          <span className="font-semibold">Δ MW:</span> {deltaText}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export async function clientLoader({
   request,
 }: Route.ClientLoaderArgs): Promise<ElNinoSimulationResponse> {
@@ -440,7 +494,8 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
               </h2>
               <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
                 Impacto potencial simulado en ventana punta {peakWindowText} sobre cohorte de{" "}
-                {formatInt(cohortHouseholds)} hogares.
+                {formatInt(cohortHouseholds)} hogares (35% ahorro neto y 65% carga desplazada a
+                horario valle 06:00–17:00 y 21:00–23:00).
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-peak-tint border border-[#EBD282] px-2.5 py-1 text-xs font-semibold text-[#6F4F00]">
@@ -473,13 +528,7 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                   tickLine={false}
                   unit=" MW"
                 />
-                <Tooltip
-                  contentStyle={CHART_TOOLTIP_STYLE}
-                  formatter={(value, name) => [
-                    `${formatDec1(Number(value))} MW`,
-                    name === "baselineMw" ? "Demanda base" : "Demanda con flexibilidad",
-                  ]}
-                />
+                <Tooltip content={<ElNinoCurveTooltip />} />
                 <Legend
                   verticalAlign="top"
                   align="right"
@@ -515,7 +564,7 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         </section>
       </div>
 
-      {/* Full-width 4-col segment contribution strip */}
+      {/* Adaptive segment contribution strip */}
       {(result.segment_contributions ?? []).length > 0 && (
         <section className="rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -524,13 +573,19 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                 ¿Dónde está el MW evitable en punta?
               </h2>
               <p className="text-xs text-ink-muted mt-0.5">
-                Priorización por segmento de consumo para enfocar portafolio y aliviar red en{" "}
-                {peakWindowText}.
+                Reparto proporcional al volumen de hogares y su demanda en ventana punta{" "}
+                {peakWindowText} para enfocar portafolio y aliviar red.
               </p>
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          <div
+            className={
+              (result.segment_contributions ?? []).length <= 3
+                ? "grid sm:grid-cols-2 xl:grid-cols-3 gap-3.5"
+                : "grid sm:grid-cols-2 xl:grid-cols-4 gap-3.5"
+            }
+          >
             {(result.segment_contributions ?? []).map((seg) => (
               <div
                 key={seg.segment}
@@ -551,7 +606,10 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                   />
                 </div>
                 <p className="text-[11px] text-ink-muted tabular-nums">
-                  {formatInt(seg.households_count)} hogares en muestra con señal en hora punta
+                  {formatInt(seg.households_count)} hogares ·{" "}
+                  {seg.avg_peak_kw != null
+                    ? `${formatDec2(seg.avg_peak_kw)} kW/hogar en punta`
+                    : "sin potencia punta"}
                 </p>
               </div>
             ))}

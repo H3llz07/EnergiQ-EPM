@@ -329,6 +329,17 @@
       },
       "ElNinoSegmentContribution": {
         "properties": {
+          "avg_peak_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Peak Kw"
+          },
           "avoided_peak_mw": {
             "title": "Avoided Peak Mw",
             "type": "number"
@@ -746,6 +757,17 @@
             "title": "Anomalies",
             "type": "array"
           },
+          "anomaly_total_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anomaly Total Count"
+          },
           "coverage_status": {
             "title": "Coverage Status",
             "type": "string"
@@ -757,6 +779,17 @@
             ],
             "title": "Dataset Mode",
             "type": "string"
+          },
+          "days_observed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Observed"
           },
           "end_uses": {
             "$ref": "#/components/schemas/EndUsesTwoLayers"

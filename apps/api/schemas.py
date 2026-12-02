@@ -178,6 +178,7 @@ class ElNinoSegmentContribution(BaseModel):
     segment: str
     label: str
     households_count: int
+    avg_peak_kw: float | None = None
     avoided_peak_mw: float
     share_pct: float
 
@@ -301,6 +302,8 @@ class HouseholdDetailResponse(BaseModel):
     subindices: IceSubIndices
     tariff_risk: TariffRiskSummary
     monthly_kwh: float
+    days_observed: int | None = None
+    anomaly_total_count: int | None = None
     peak_hours: list[int]
     hourly_curve: list[HourlyCurvePoint]
     anomalies: list[AnomalyEvent]
