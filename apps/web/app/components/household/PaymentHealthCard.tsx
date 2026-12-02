@@ -8,6 +8,9 @@ interface PaymentHealthCardProps {
 }
 
 export function PaymentHealthCard({ tariffRisk }: PaymentHealthCardProps) {
+  const attributions = tariffRisk.risk_driver_attributions ?? [];
+  const legacyDrivers = tariffRisk.risk_drivers ?? [];
+
   return (
     <aside
       aria-label="Indicador separado de Salud de Pago y Riesgo Tarifario"
@@ -63,18 +66,44 @@ export function PaymentHealthCard({ tariffRisk }: PaymentHealthCardProps) {
           </div>
         </dl>
 
-        {(tariffRisk.risk_drivers ?? []).length > 0 && (
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold text-ink">Factores principales:</p>
-            <ul className="space-y-1 text-xs text-ink-muted">
-              {(tariffRisk.risk_drivers ?? []).map((driver) => (
-                <li key={driver} className="flex items-start gap-1.5 leading-snug">
-                  <span className="text-epm-deep font-bold">·</span>
-                  <span>{driver}</span>
-                </li>
-              ))}
+        {attributions.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-ink">Atribuciones locales del riesgo:</p>
+            <ul className="space-y-1.5 text-xs text-ink-muted">
+              {attributions.map((attr) => {
+                const isRisk = attr.direction === "increases_risk";
+                return (
+                  <li key={`${attr.feature}-${attr.direction}`} className="flex items-start gap-2 leading-snug">
+                    <span
+                      aria-label={isRisk ? "Aumenta riesgo" : "Reduce riesgo"}
+                      className={`mt-0.5 inline-flex items-center justify-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold tabular-nums shrink-0 ${
+                        isRisk
+                          ? "bg-risk-high-bg text-risk-high border-risk-high-border"
+                          : "bg-epm-tint text-epm-deep border-[#CBE5D6]"
+                      }`}
+                    >
+                      {isRisk ? "+" : "−"}
+                    </span>
+                    <span className="min-w-0 text-ink leading-snug">{attr.label}</span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
+        ) : (
+          legacyDrivers.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold text-ink">Factores principales:</p>
+              <ul className="space-y-1 text-xs text-ink-muted">
+                {legacyDrivers.map((driver) => (
+                  <li key={driver} className="flex items-start gap-1.5 leading-snug">
+                    <span className="text-epm-deep font-bold">·</span>
+                    <span>{driver}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
         )}
       </div>
 

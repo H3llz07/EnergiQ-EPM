@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowUpRight, Download, ShieldAlert, Sun } from "lucide-react";
+import { m } from "motion/react";
 import { Link } from "react-router";
 import {
   Area,
@@ -23,6 +24,7 @@ import {
 } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getPeakWindowMeta } from "~/lib/chart-helpers";
 import { formatDec1, formatDec2, formatInt } from "~/lib/format";
+import { EASE_EXECUTIVE, shouldAnimateCharts, SPRING_SNAPPY } from "~/lib/motion";
 import type { Route } from "./+types/epm.el-nino";
 
 type PresetId = NonNullable<ElNinoSimulateRequest["preset"]>;
@@ -194,13 +196,21 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                 type="button"
                 onClick={() => selectPreset(id)}
                 aria-pressed={selected}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.96] ${
+                className={`relative overflow-hidden px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-[color,border-color,transform] duration-150 active:scale-[0.96] ${
                   selected
-                    ? "bg-epm-deep text-white border-epm-deep"
+                    ? "text-white border-epm-deep"
                     : "bg-canvas text-ink border-border-epm hover:border-epm-mid"
                 }`}
               >
-                {preset.label}
+                {selected && (
+                  <m.span
+                    layoutId="el-nino-preset-pill"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-epm-deep rounded-full"
+                  />
+                )}
+                <span className="relative z-10">{preset.label}</span>
               </button>
             );
           })}
@@ -245,6 +255,11 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
               {`≈ ${formatInt(result.equivalent_peak_homes ?? 0)} hogares`}
             </span>
           </p>
+          {result.avoided_peak_mw_ci90 && (
+            <p className="mt-1 text-[11px] font-medium text-epm-deep tabular-nums">
+              {`IC 90%: ${formatDec1(result.avoided_peak_mw_ci90.lower)} – ${formatDec1(result.avoided_peak_mw_ci90.upper)} MW`}
+            </p>
+          )}
         </div>
 
         <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
@@ -258,6 +273,11 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
             <strong className="text-ink">{`${result.sample_saved_gwh.toFixed(4)} GWh`}</strong> ·
             Consistente con curva 24h
           </p>
+          {result.saved_gwh_ci90 && (
+            <p className="mt-1 text-[11px] font-medium text-epm-deep tabular-nums">
+              {`IC 90%: ${formatDec2(result.saved_gwh_ci90.lower)} – ${formatDec2(result.saved_gwh_ci90.upper)} GWh`}
+            </p>
+          )}
         </div>
 
         <div className="rounded-2xl border border-risk-high-border bg-risk-high-bg/75 p-4 sm:p-5 flex flex-col justify-between">
@@ -466,7 +486,8 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                   strokeWidth={2}
                   strokeDasharray="5 4"
                   dot={false}
-                  isAnimationActive={false}
+                  isAnimationActive={shouldAnimateCharts()}
+                  animationDuration={350}
                 />
                 <Area
                   type="monotone"
@@ -476,7 +497,8 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                   fill="#008F4C"
                   fillOpacity={0.13}
                   dot={false}
-                  isAnimationActive={false}
+                  isAnimationActive={shouldAnimateCharts()}
+                  animationDuration={350}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -512,9 +534,11 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-subtle overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-epm-primary transition-[width] duration-300 ease-out"
-                    style={{ width: `${Math.min(100, Math.max(4, seg.share_pct))}%` }}
+                  <m.div
+                    className="h-full rounded-full bg-epm-primary"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.min(100, Math.max(4, seg.share_pct))}%` }}
+                    transition={{ duration: 0.4, ease: EASE_EXECUTIVE }}
                   />
                 </div>
                 <p className="text-[11px] text-ink-muted tabular-nums">

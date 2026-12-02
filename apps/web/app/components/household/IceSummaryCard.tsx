@@ -1,7 +1,9 @@
+import { m } from "motion/react";
 import { getSegmentVisual } from "~/config/segments";
 import type { HouseholdDetailResponse } from "~/lib/api/client";
 import { getIceColor, getPeakWindowMeta } from "~/lib/chart-helpers";
 import { formatDec1, formatInt, getIceQualitativeLabel } from "~/lib/format";
+import { EASE_EXECUTIVE } from "~/lib/motion";
 
 interface IceSummaryCardProps {
   household: HouseholdDetailResponse;
@@ -101,10 +103,12 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
               </span>
             </div>
             <div className="h-2 w-full rounded-full bg-border-epm overflow-hidden">
-              <div
+              <m.div
                 className="h-full rounded-full"
+                initial={{ width: 0 }}
+                animate={{ width: `${sub.value ?? 0}%` }}
+                transition={{ duration: 0.45, ease: EASE_EXECUTIVE }}
                 style={{
-                  width: `${sub.value ?? 0}%`,
                   backgroundColor: getIceColor(sub.value),
                 }}
               />

@@ -16,6 +16,7 @@ import {
 import type { HouseholdDetailResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getPeakWindowMeta } from "~/lib/chart-helpers";
 import { formatDec1, formatDec2 } from "~/lib/format";
+import { shouldAnimateCharts } from "~/lib/motion";
 
 interface HourlyCurveChartProps {
   household: HouseholdDetailResponse;
@@ -118,7 +119,8 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               strokeWidth={1.9}
               strokeDasharray="5 4"
               dot={false}
-              isAnimationActive={false}
+              isAnimationActive={shouldAnimateCharts()}
+              animationDuration={350}
             />
             <Area
               type="monotone"
@@ -128,14 +130,16 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               fill="#008F4C"
               fillOpacity={0.12}
               dot={false}
-              isAnimationActive={false}
+              isAnimationActive={shouldAnimateCharts()}
+              animationDuration={350}
             />
             <Scatter
               dataKey="anomalyKw"
               fill="#C94A38"
               stroke="#FFFFFF"
               strokeWidth={2}
-              isAnimationActive={false}
+              isAnimationActive={shouldAnimateCharts()}
+              animationDuration={350}
             />
           </ComposedChart>
         </ResponsiveContainer>

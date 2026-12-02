@@ -1,6 +1,8 @@
 import { Info, Layers } from "lucide-react";
+import { m } from "motion/react";
 import type { EndUsesTwoLayers } from "~/lib/api/client";
 import { formatCop, formatDec1, formatInt } from "~/lib/format";
+import { EASE_EXECUTIVE } from "~/lib/motion";
 
 const LAYER1_ITEMS = [
   { key: "carga_base_pct" as const, label: "Carga base nocturna (00:00–05:00)", color: "#1F5E43" },
@@ -64,9 +66,12 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
           aria-label={`Distribución AMI 100%: base ${layer1.carga_base_pct}%, diurno ${layer1.bloque_diurno_pct}%, punta ${layer1.pico_nocturno_pct}%, reactiva/picos ${layer1.componente_reactiva_o_picos_pct}%`}
         >
           {LAYER1_ITEMS.map((item) => (
-            <div
+            <m.div
               key={item.key}
-              style={{ width: `${layer1[item.key]}%`, backgroundColor: item.color }}
+              initial={{ width: 0 }}
+              animate={{ width: `${layer1[item.key]}%` }}
+              transition={{ duration: 0.45, ease: EASE_EXECUTIVE }}
+              style={{ backgroundColor: item.color }}
               title={`${item.label}: ${layer1[item.key]}%`}
             />
           ))}
@@ -120,9 +125,9 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
                   isOddLast ? "sm:col-span-2" : ""
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-ink truncate">{item.label}</span>
-                  <span className="font-bold text-epm-deep tabular-nums whitespace-nowrap">
+                <div className="flex items-start justify-between gap-2 text-xs">
+                  <span className="font-semibold text-ink leading-snug">{item.label}</span>
+                  <span className="font-bold text-epm-deep tabular-nums shrink-0 whitespace-nowrap">
                     {item.min_pct}%–{item.max_pct}%
                   </span>
                 </div>
@@ -137,12 +142,14 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
                   </span>
                 </div>
                 <div className="relative h-1.5 w-full rounded-full bg-subtle overflow-hidden">
-                  <div
+                  <m.div
                     className="absolute top-0 bottom-0 rounded-full bg-epm-mid/65"
-                    style={{
+                    initial={{ left: "0%", width: "0%" }}
+                    animate={{
                       left: `${item.min_pct}%`,
                       width: `${item.max_pct > 0 ? Math.max(6, item.max_pct - item.min_pct) : 0}%`,
                     }}
+                    transition={{ duration: 0.45, ease: EASE_EXECUTIVE }}
                   />
                 </div>
               </li>

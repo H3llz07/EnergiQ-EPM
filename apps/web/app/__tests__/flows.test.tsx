@@ -7,6 +7,7 @@ import { EnergyGridIntro } from "~/components/EnergyGridIntro";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
 import { MotionProviders } from "~/components/MotionProviders";
 import { SectionTabs } from "~/components/SectionTabs";
+import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { AppStateProvider } from "~/context/AppStateContext";
 import {
   apiClient,
@@ -141,6 +142,20 @@ function mockHouseholdDetail(id: string, offerId: string): HouseholdDetailRespon
       days_overdue: 10,
       delinquency_probability: 0.58,
       risk_drivers: ["Consumo concentrado en ventana punta (18:00–21:00)"],
+      risk_driver_attributions: [
+        {
+          feature: "peak_share",
+          label: "Consumo concentrado en ventana punta (18:00–21:00)",
+          contribution: 0.24,
+          direction: "increases_risk",
+        },
+        {
+          feature: "load_factor",
+          label: "Alta uniformidad del perfil horario",
+          contribution: -0.07,
+          direction: "reduces_risk",
+        },
+      ],
     },
     monthly_kwh: 280,
     peak_hours: [18, 19, 20],
@@ -260,7 +275,11 @@ describe("EnergiQ Frontend Critical Flows", () => {
 
     const spy = vi.spyOn(apiClient, "getPortfolioHouseholds").mockResolvedValueOnce(listMock);
 
-    render(<HouseholdCombobox currentId="HH_0001" onSelect={onSelect} />);
+    render(
+      <MotionProviders>
+        <HouseholdCombobox currentId="HH_0001" onSelect={onSelect} />
+      </MotionProviders>,
+    );
     await user.click(screen.getByRole("button", { name: /Hogar: HH_0001/i }));
 
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
@@ -317,7 +336,7 @@ describe("EnergiQ Frontend Critical Flows", () => {
     ).toBeInTheDocument();
   });
 
-  it("epm.el-nino scales chart using sample_households without hardcoded 120 fallback", () => {
+  it("epm.el-nino scales chart using sample_households and displays CI 90% bands", () => {
     const sim: ElNinoSimulationResponse = {
       dataset_mode: "epm_real",
       preset: "base",
@@ -327,6 +346,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
       cohort_scale_households: 250000,
       cohort_avoided_peak_mw: 25.0,
       cohort_saved_gwh: 6.0,
+      avoided_peak_mw_ci90: { lower: 22.4, upper: 27.8 },
+      saved_gwh_ci90: { lower: 5.3, upper: 6.7 },
       projected_high_risk_households: 420,
       protected_households_from_mora: 3100,
       equivalent_peak_homes: 24500,
@@ -342,12 +363,16 @@ describe("EnergiQ Frontend Critical Flows", () => {
     };
 
     renderWithRouter(
-      <EpmElNinoRoute loaderData={sim} params={{}} matches={[] as never} />,
+      <MotionProviders>
+        <EpmElNinoRoute loaderData={sim} params={{}} matches={[] as never} />
+      </MotionProviders>,
       "/epm/el-nino",
     );
 
     expect(screen.getByText(/n = 5\.000/i)).toBeInTheDocument();
     expect(screen.getByText("Descargar presets (CSV)")).toBeInTheDocument();
+    expect(screen.getByText(/IC 90%: 22,4 – 27,8 MW/i)).toBeInTheDocument();
+    expect(screen.getByText(/IC 90%: 5,30 – 6,70 GWh/i)).toBeInTheDocument();
   });
 
   it("epm.clientes displays N/D for null ice_score and syncs filters to URL", async () => {
@@ -414,9 +439,11 @@ describe("EnergiQ Frontend Critical Flows", () => {
         {
           path: "/hogar/:id",
           element: (
-            <AppStateProvider initialDataStatus={mockDataStatus()}>
-              <HouseholdDetailRoute loaderData={hh1} params={{ id: "HH_0001" }} matches={[] as never} />
-            </AppStateProvider>
+            <MotionProviders>
+              <AppStateProvider initialDataStatus={{ ...mockDataStatus(), default_household_id: "H15" }}>
+                <HouseholdDetailRoute loaderData={hh1} params={{ id: "HH_0001" }} matches={[] as never} />
+              </AppStateProvider>
+            </MotionProviders>
           ),
         },
       ],
@@ -425,6 +452,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
 
     const { rerender } = render(<RouterProvider router={router} />);
     await waitFor(() => expect(simSpy).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("Aumenta riesgo")).toHaveTextContent("+");
+    expect(screen.getByLabelText("Reduce riesgo")).toHaveTextContent("−");
     expect(simSpy).toHaveBeenLastCalledWith(
       "HH_0001",
       { selected_offer_ids: ["OFF_HH1"] },
@@ -437,9 +466,11 @@ describe("EnergiQ Frontend Critical Flows", () => {
         {
           path: "/hogar/:id",
           element: (
-            <AppStateProvider initialDataStatus={mockDataStatus()}>
-              <HouseholdDetailRoute loaderData={hh2} params={{ id: "HH_0002" }} matches={[] as never} />
-            </AppStateProvider>
+            <MotionProviders>
+              <AppStateProvider initialDataStatus={{ ...mockDataStatus(), default_household_id: "H15" }}>
+                <HouseholdDetailRoute loaderData={hh2} params={{ id: "HH_0002" }} matches={[] as never} />
+              </AppStateProvider>
+            </MotionProviders>
           ),
         },
       ],
@@ -457,9 +488,11 @@ describe("EnergiQ Frontend Critical Flows", () => {
     function ErrorBoundaryTestWrapper() {
       const routeErr = useRouteError();
       return (
-        <AppStateProvider initialDataStatus={mockDataStatus()}>
-          <HouseholdErrorBoundary error={routeErr} params={{ id: "UNKNOWN" }} />
-        </AppStateProvider>
+        <MotionProviders>
+          <AppStateProvider initialDataStatus={{ ...mockDataStatus(), default_household_id: "H15" }}>
+            <HouseholdErrorBoundary error={routeErr} params={{ id: "UNKNOWN" }} />
+          </AppStateProvider>
+        </MotionProviders>
       );
     }
 
@@ -479,6 +512,7 @@ describe("EnergiQ Frontend Critical Flows", () => {
     );
     render(<RouterProvider router={errorRouter} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Hogar no encontrado (404)");
+    expect(screen.getByRole("link", { name: /Ir al hogar H15/i })).toHaveAttribute("href", "/hogar/H15");
   });
 
   it("SectionTabs switches panels by click and keyboard while preserving hidden=until-found", async () => {
@@ -487,15 +521,17 @@ describe("EnergiQ Frontend Critical Flows", () => {
     function TabsHarness() {
       const [active, setActive] = useState("tab1");
       return (
-        <SectionTabs
-          ariaLabel="Secciones de prueba"
-          activeTabId={active}
-          onChange={setActive}
-          tabs={[
-            { id: "tab1", label: "Curva 24h", content: <p>Contenido curva</p> },
-            { id: "tab2", label: "Usos Finales", content: <p>Contenido usos</p> },
-          ]}
-        />
+        <MotionProviders>
+          <SectionTabs
+            ariaLabel="Secciones de prueba"
+            activeTabId={active}
+            onChange={setActive}
+            tabs={[
+              { id: "tab1", label: "Curva 24h", content: <p>Contenido curva</p> },
+              { id: "tab2", label: "Usos Finales", content: <p>Contenido usos</p> },
+            ]}
+          />
+        </MotionProviders>
       );
     }
 
@@ -690,5 +726,21 @@ describe("EnergiQ Frontend Critical Flows", () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  it("TechnicalGuideModal renders accessible Motion dialog and closes on Escape", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    renderWithRouter(
+      <MotionProviders>
+        <TechnicalGuideModal open={true} onClose={onClose} />
+      </MotionProviders>,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /Guía técnica/i });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

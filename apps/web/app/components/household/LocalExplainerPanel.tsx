@@ -1,6 +1,8 @@
 import { useId, useRef, type KeyboardEvent } from "react";
 import { Sparkles } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import type { HouseholdExplainResponse, QuestionKey } from "~/lib/api/client";
+import { SPRING_SNAPPY } from "~/lib/motion";
 
 const QUESTION_CHIPS: Array<{ id: QuestionKey; label: string }> = [
   { id: "why_ice", label: "¿Por qué tengo este ICE?" },
@@ -87,13 +89,21 @@ export function LocalExplainerPanel({
                 aria-controls={panelId}
                 onClick={() => onSelectChip(chip.id)}
                 onKeyDown={(e) => handleTabKeyDown(idx, e)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border text-start transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.96] ${
+                className={`relative overflow-hidden px-3 py-1.5 rounded-full text-xs font-semibold border text-start transition-[color,border-color,transform] duration-150 active:scale-[0.96] ${
                   selected
-                    ? "bg-epm-deep text-white border-epm-deep"
+                    ? "text-white border-epm-deep"
                     : "bg-canvas text-ink border-border-epm hover:border-epm-mid"
                 }`}
               >
-                {chip.label}
+                {selected && (
+                  <m.span
+                    layoutId="explainer-chip-pill"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-epm-deep rounded-full"
+                  />
+                )}
+                <span className="relative z-10">{chip.label}</span>
               </button>
             );
           })}
@@ -104,24 +114,37 @@ export function LocalExplainerPanel({
         id={`${tabBaseId}-panel-${activeChip}`}
         role="tabpanel"
         aria-labelledby={`${tabBaseId}-tab-${activeChip}`}
-        className="rounded-xl border border-border-epm bg-canvas p-4 space-y-3"
+        className="rounded-xl border border-border-epm bg-canvas p-4"
       >
-        <h3 className="text-sm font-bold text-epm-deep">
-          {explainResult ? explainResult.headline : "Generando explicación trazable..."}
-        </h3>
-        <p className="text-xs sm:text-sm text-ink leading-relaxed">
-          {explainResult?.explanation ?? "Consultando métricas locales del hogar..."}
-        </p>
-        {explainResult && (
-          <dl className="pt-2 border-t border-border-epm grid grid-cols-2 gap-2 text-[11px] tabular-nums">
-            {Object.entries(explainResult.key_numbers).map(([k, v]) => (
-              <div key={k} className="rounded-lg bg-surface border border-border-epm px-2.5 py-1.5">
-                <dt className="text-ink-muted truncate">{KEY_NUMBER_LABELS[k] ?? k}</dt>
-                <dd className="font-bold text-ink">{String(v)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        <AnimatePresence mode="wait">
+          <m.div
+            key={activeChip}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16 }}
+            className="space-y-3"
+          >
+            <h3 className="text-sm font-bold text-epm-deep">
+              {explainResult ? explainResult.headline : "Generando explicación trazable..."}
+            </h3>
+            <p className="text-xs sm:text-sm text-ink leading-relaxed">
+              {explainResult?.explanation ?? "Consultando métricas locales del hogar..."}
+            </p>
+            {explainResult && (
+              <dl className="pt-2 border-t border-border-epm grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                {Object.entries(explainResult.key_numbers).map(([k, v]) => (
+                  <div key={k} className="rounded-lg bg-surface border border-border-epm px-2.5 py-1.5">
+                    <dt className="text-ink-muted leading-snug break-words">
+                      {KEY_NUMBER_LABELS[k] ?? k}
+                    </dt>
+                    <dd className="font-bold text-ink mt-0.5">{String(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </m.div>
+        </AnimatePresence>
       </div>
     </section>
   );
