@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { apiClient, type HouseholdSummaryItem } from "~/lib/api/client";
 import { formatDec1 } from "~/lib/format";
+import { SPRING_SNAPPY } from "~/lib/motion";
 
 interface HouseholdComboboxProps {
   currentId: string;
@@ -110,14 +112,26 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
         className="inline-flex items-center justify-between gap-2 min-w-[210px] px-3.5 py-2 rounded-xl border border-border-epm bg-surface text-xs font-semibold text-ink hover:border-epm-mid transition-colors tabular-nums"
       >
         <span>Hogar: {currentId}</span>
-        <ChevronDown className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+        <m.span
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={SPRING_SNAPPY}
+          className="inline-flex shrink-0"
+          aria-hidden="true"
+        >
+          <ChevronDown className="size-3.5 text-ink-muted" />
+        </m.span>
       </button>
 
-      {open && (
-        <div
-          onKeyDown={handleKeyDown}
-          className="absolute start-0 mt-1.5 w-80 max-w-[90vw] rounded-2xl border border-border-epm bg-surface shadow-lg z-40 p-2.5 space-y-2"
-        >
+      <AnimatePresence>
+        {open && (
+          <m.div
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={SPRING_SNAPPY}
+            onKeyDown={handleKeyDown}
+            className="absolute start-0 mt-1.5 w-80 max-w-[90vw] rounded-2xl border border-border-epm bg-surface shadow-lg z-40 p-2.5 space-y-2 origin-top-left"
+          >
           <div className="relative">
             <Search
               className="size-3.5 text-ink-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -193,8 +207,9 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
                 );
               })}
           </ul>
-        </div>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

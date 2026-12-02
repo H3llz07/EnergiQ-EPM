@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { m } from "motion/react";
+import { SPRING_SNAPPY } from "~/lib/motion";
 
 export interface SectionTabItem {
   id: string;
@@ -97,7 +99,7 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => onChange(tab.id)}
                 onKeyDown={(e) => handleKeyDown(e, index)}
-                className={`epm-tab-btn shrink-0 inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors duration-150 ${
+                className={`epm-tab-btn relative shrink-0 inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors duration-150 ${
                   isSelected
                     ? "text-epm-deep"
                     : "text-ink-muted hover:text-ink"
@@ -114,6 +116,14 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
                   >
                     {tab.badge}
                   </span>
+                )}
+                {isSelected && (
+                  <m.span
+                    layoutId={`epm-section-tab-indicator-${baseId}`}
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-epm-primary"
+                  />
                 )}
               </button>
             );

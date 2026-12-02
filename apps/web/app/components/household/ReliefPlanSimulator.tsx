@@ -1,4 +1,5 @@
 import { Check, Sun } from "lucide-react";
+import { m } from "motion/react";
 import { useAnimatedNumber } from "~/hooks/useAnimatedNumber";
 import type {
   HouseholdDetailResponse,
@@ -6,6 +7,7 @@ import type {
 } from "~/lib/api/client";
 import { getPeakWindowMeta } from "~/lib/chart-helpers";
 import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
+import { SPRING_SNAPPY } from "~/lib/motion";
 
 interface ReliefPlanSimulatorProps {
   household: HouseholdDetailResponse;
@@ -109,8 +111,10 @@ export function ReliefPlanSimulator({
                     onChange={() => onToggleOffer(action.offer_id)}
                     className="peer sr-only"
                   />
-                  <span
+                  <m.span
                     aria-hidden="true"
+                    animate={{ scale: checked ? 1 : 0.95 }}
+                    transition={SPRING_SNAPPY}
                     className={`size-5 rounded-md border flex items-center justify-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-epm-primary ${
                       checked
                         ? "bg-epm-primary border-epm-primary text-white"
@@ -118,7 +122,7 @@ export function ReliefPlanSimulator({
                     }`}
                   >
                     {checked && <Check className="size-3.5" strokeWidth={2.6} />}
-                  </span>
+                  </m.span>
                 </span>
                 <span className="flex-1 min-w-0 space-y-1.5">
                   <span className="flex flex-wrap items-center justify-between gap-2">

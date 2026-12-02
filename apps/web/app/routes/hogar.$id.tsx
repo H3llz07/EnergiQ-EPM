@@ -34,6 +34,8 @@ export async function clientLoader({ params, request }: Route.ClientLoaderArgs) 
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const { dataStatus } = useAppState();
+  const fallbackHouseholdId = dataStatus?.default_household_id || "HH_0001";
   let title = "No se pudo cargar la ficha del hogar";
   let message = "Ocurrió un error al consultar la API local de EnergiQ.";
 
@@ -65,10 +67,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
             Volver a Cartera Prioritaria
           </Link>
           <Link
-            to="/hogar/HH_0001"
+            to={`/hogar/${encodeURIComponent(fallbackHouseholdId)}`}
             className="inline-flex items-center px-4 py-2 rounded-full border border-border-epm bg-canvas text-xs font-semibold text-ink hover:bg-subtle transition-colors"
           >
-            Ir al hogar HH_0001
+            {`Ir al hogar ${fallbackHouseholdId}`}
           </Link>
         </div>
       </div>
