@@ -1,23 +1,35 @@
-import { Info, Layers } from "lucide-react";
+import { ArrowRight, Info, Layers } from "lucide-react";
 import { m } from "motion/react";
-import type { EndUsesTwoLayers } from "~/lib/api/client";
+import type { EndUsesTwoLayers, RecommendationItem } from "~/lib/api/client";
 import { formatCop, formatDec1, formatInt } from "~/lib/format";
 import { EASE_EXECUTIVE } from "~/lib/motion";
 
 const LAYER1_ITEMS = [
-  { key: "carga_base_pct" as const, label: "Carga base nocturna (00:00–05:00)", color: "#1F5E43" },
+  {
+    key: "carga_base_pct" as const,
+    kwhKey: "carga_base_kwh_month" as const,
+    copKey: "carga_base_cop_month" as const,
+    label: "Carga base nocturna (00:00–05:00)",
+    color: "#1F5E43",
+  },
   {
     key: "bloque_diurno_pct" as const,
+    kwhKey: "bloque_diurno_kwh_month" as const,
+    copKey: "bloque_diurno_cop_month" as const,
     label: "Bloque diurno (06:00–17:00)",
     color: "#2E7D5F",
   },
   {
     key: "pico_nocturno_pct" as const,
+    kwhKey: "pico_nocturno_kwh_month" as const,
+    copKey: "pico_nocturno_cop_month" as const,
     label: "Pico vespertino-nocturno (18:00–23:59)",
     color: "#E5B82E",
   },
   {
     key: "componente_reactiva_o_picos_pct" as const,
+    kwhKey: "componente_reactiva_o_picos_kwh_month" as const,
+    copKey: "componente_reactiva_o_picos_cop_month" as const,
     label: "Componente reactiva / picos (medición AMI)",
     color: "#8FA398",
   },
@@ -33,9 +45,15 @@ const SIGNAL_STATUS_LABELS: Record<string, string> = {
 
 interface EndUsesTwoLayersCardProps {
   endUses: EndUsesTwoLayers;
+  recommendations?: RecommendationItem[];
+  onJumpToRelief?: () => void;
 }
 
-export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
+export function EndUsesTwoLayersCard({
+  endUses,
+  recommendations = [],
+  onJumpToRelief,
+}: EndUsesTwoLayersCardProps) {
   const layer1 = endUses.layer_1_measured;
   const layer1Total = Math.round(
     layer1.carga_base_pct +
@@ -78,21 +96,30 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
         </div>
 
         <ul className="divide-y divide-border-epm text-sm">
-          {LAYER1_ITEMS.map((item) => (
-            <li key={item.key} className="py-2.5 flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2.5 text-ink">
-                <span
-                  className="size-3 rounded-xs shrink-0"
-                  style={{ backgroundColor: item.color }}
-                  aria-hidden="true"
-                />
-                <span className="text-xs sm:text-sm font-medium">{item.label}</span>
-              </span>
-              <span className="font-bold text-ink tabular-nums">
-                {formatDec1(layer1[item.key])}%
-              </span>
-            </li>
-          ))}
+          {LAYER1_ITEMS.map((item) => {
+            const blockKwh = layer1[item.kwhKey] ?? 0;
+            const blockCop = layer1[item.copKey] ?? 0;
+            return (
+              <li key={item.key} className="py-2.5 flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2.5 text-ink min-w-0">
+                  <span
+                    className="size-3 rounded-xs shrink-0"
+                    style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs sm:text-sm font-medium min-w-0">{item.label}</span>
+                </span>
+                <span className="text-end tabular-nums shrink-0">
+                  <span className="block font-bold text-ink">{formatDec1(layer1[item.key])}%</span>
+                  {(blockKwh > 0 || blockCop > 0) && (
+                    <span className="block text-[11px] text-ink-muted">
+                      {formatDec1(blockKwh)} kWh · {formatCop(blockCop)}/mes
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </div>
 
@@ -118,15 +145,18 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
             const isOddLast =
               endUses.layer_2_orientative.length % 2 === 1 &&
               idx === endUses.layer_2_orientative.length - 1;
+            const linkedOffers = recommendations.filter(
+              (rec) => rec.linked_nilm_signal_key === item.key,
+            );
             return (
               <li
                 key={item.key}
-                className={`rounded-xl bg-surface border border-border-epm p-3 space-y-1.5 ${
+                className={`rounded-xl bg-surface border border-border-epm p-3 space-y-1.5 min-w-0 ${
                   isOddLast ? "sm:col-span-2" : ""
                 }`}
               >
                 <div className="flex items-start justify-between gap-2 text-xs">
-                  <span className="font-semibold text-ink leading-snug">{item.label}</span>
+                  <span className="font-semibold text-ink leading-snug min-w-0">{item.label}</span>
                   <span className="font-bold text-epm-deep tabular-nums shrink-0 whitespace-nowrap">
                     {item.min_pct}%–{item.max_pct}%
                   </span>
@@ -134,7 +164,7 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
                 <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-ink-muted tabular-nums">
                   <span>
                     {item.max_pct > 0
-                      ? `≈ ${formatCop(item.estimated_cop_min ?? 0)}–${formatCop(item.estimated_cop_max ?? 0)}`
+                      ? `${formatDec1(item.estimated_kwh_min ?? 0)}–${formatDec1(item.estimated_kwh_max ?? 0)} kWh · ≈ ${formatCop(item.estimated_cop_min ?? 0)}–${formatCop(item.estimated_cop_max ?? 0)}`
                       : "Sin aporte significativo"}
                   </span>
                   <span className="rounded-full bg-canvas border border-border-epm px-2 py-0.5 font-medium text-ink-muted">
@@ -152,6 +182,22 @@ export function EndUsesTwoLayersCard({ endUses }: EndUsesTwoLayersCardProps) {
                     transition={{ duration: 0.45, ease: EASE_EXECUTIVE }}
                   />
                 </div>
+                {linkedOffers.length > 0 && (
+                  <div className="pt-1 flex flex-wrap gap-1.5">
+                    {linkedOffers.map((offer) => (
+                      <button
+                        key={offer.offer_id}
+                        type="button"
+                        onClick={onJumpToRelief}
+                        aria-label={`Activa oferta EPM: ${offer.title} para ${item.label}`}
+                        className="inline-flex min-h-6 items-center gap-1 rounded-full border border-[#CBE5D6] bg-epm-tint px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep hover:bg-[#D8EFE2] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-epm-primary min-w-0 text-start"
+                      >
+                        <span className="truncate">Activa oferta EPM: {offer.title}</span>
+                        <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </li>
             );
           })}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowUpRight, Download, ShieldAlert, Sun } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Download, Scale, ShieldAlert, Sun } from "lucide-react";
 import { m } from "motion/react";
 import { Link } from "react-router";
 import {
@@ -23,7 +23,7 @@ import {
   type ElNinoSimulationResponse,
 } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getPeakWindowMeta } from "~/lib/chart-helpers";
-import { formatDec1, formatDec2, formatInt } from "~/lib/format";
+import { formatCop, formatCopCompact, formatDec1, formatDec2, formatInt } from "~/lib/format";
 import { EASE_EXECUTIVE, shouldAnimateCharts, SPRING_SNAPPY } from "~/lib/motion";
 import type { Route } from "./+types/epm.el-nino";
 
@@ -214,6 +214,8 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
 
   const animatedCohortMw = useAnimatedNumber(result.cohort_avoided_peak_mw);
   const animatedCohortGwh = useAnimatedNumber(result.cohort_saved_gwh);
+  const animatedCohortSavedCop = useAnimatedNumber(result.cohort_saved_cop ?? 0);
+  const animatedCregHouseholds = useAnimatedNumber(result.cohort_creg_surcharge_households ?? 0);
   const animatedRiskCount = useAnimatedNumber(result.projected_high_risk_households);
 
   const chartData = useMemo(() => {
@@ -309,7 +311,7 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         </div>
       )}
 
-      <div className="grid sm:grid-cols-3 gap-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
           <p className="text-xs font-medium text-ink-muted">MW evitados en punta</p>
           <p className="mt-1.5 text-3xl font-bold text-epm-primary tabular-nums">
@@ -332,21 +334,53 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         </div>
 
         <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-ink-muted">GWh ahorrados (6 meses)</p>
+          <p className="text-xs font-medium text-ink-muted">GWh y ahorro COP (6 meses)</p>
           <p className="mt-1.5 text-3xl font-bold text-ink tabular-nums">
             {formatDec2(animatedCohortGwh)}{" "}
             <span className="text-base font-semibold text-ink-muted">GWh</span>
           </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+          <p className="mt-1 text-sm font-bold text-epm-primary tabular-nums">
+            {`Ahorro cohorte: ${formatCopCompact(animatedCohortSavedCop)}`}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
             Muestra:{" "}
-            <strong className="text-ink">{`${result.sample_saved_gwh.toFixed(4)} GWh`}</strong> ·
-            Consistente con curva 24h
+            <strong className="text-ink">{`${result.sample_saved_gwh.toFixed(4)} GWh`}</strong>{" "}
+            · {formatCop(result.sample_saved_cop ?? 0)}
           </p>
           {result.saved_gwh_ci90 && (
             <p className="mt-1 text-[11px] font-medium text-epm-deep tabular-nums">
               {`IC 90%: ${formatDec2(result.saved_gwh_ci90.lower)} – ${formatDec2(result.saved_gwh_ci90.upper)} GWh`}
             </p>
           )}
+        </div>
+
+        <div className="rounded-2xl border border-risk-medium-border bg-risk-medium-bg/65 p-4 sm:p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-risk-medium">
+                Riesgo recargo CREG 101 120 (&gt;110%)
+              </p>
+              <Scale className="size-4 text-risk-medium shrink-0" aria-hidden="true" />
+            </div>
+            <p className="mt-1.5 text-2xl sm:text-[1.7rem] font-bold text-ink tabular-nums">
+              {formatInt(animatedCregHouseholds)}{" "}
+              <span className="text-sm font-semibold text-ink-muted">hogares</span>
+            </p>
+            <p className="mt-1 text-xs text-ink-muted tabular-nums">
+              Muestra:{" "}
+              <strong className="text-ink">
+                {formatInt(result.sample_creg_surcharge_households ?? 0)} de{" "}
+                {formatInt(result.sample_households)} hogares
+              </strong>
+            </p>
+            <p className="mt-0.5 text-xs font-semibold text-epm-deep tabular-nums">
+              {`Recargos evitados: ${formatCopCompact(result.creg_surcharge_cop_avoided ?? 0)}`}
+            </p>
+          </div>
+          <p className="mt-2 text-[11px] text-ink-muted leading-snug">
+            Hogares en modalidad <strong>PREPAGO</strong> están exentos de recargo (CREG 101
+            120/126/142).
+          </p>
         </div>
 
         <div className="rounded-2xl border border-risk-high-border bg-risk-high-bg/75 p-4 sm:p-5 flex flex-col justify-between">
@@ -491,13 +525,19 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
             </div>
           </div>
 
-          <div className="rounded-xl bg-canvas border border-border-epm p-3 text-xs text-ink-muted leading-relaxed flex gap-2">
+          <div className="rounded-xl bg-canvas border border-border-epm p-3 text-xs text-ink-muted leading-relaxed flex items-start gap-2">
             <AlertCircle className="size-4 text-epm-deep shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-1">
-              {result.assumptions.slice(0, 2).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
+            <p className="min-w-0">
+              Todos los supuestos de escalamiento, IC 90 %, CREG 101 120 y tarifa efectiva están
+              detallados en{" "}
+              <a
+                href="#supuestos-escenario"
+                className="font-semibold text-epm-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-epm-primary rounded-xs"
+              >
+                Supuestos del escenario ({formatInt(result.assumptions.length)})
+              </a>
+              .
+            </p>
           </div>
         </section>
 
@@ -578,6 +618,35 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
           </div>
         </section>
       </div>
+
+      {/* Complete scenario assumptions without truncation */}
+      <section
+        id="supuestos-escenario"
+        aria-labelledby="el-nino-assumptions-heading"
+        className="rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="size-4 text-epm-deep shrink-0" aria-hidden="true" />
+            <h2 id="el-nino-assumptions-heading" className="text-base font-bold text-ink">
+              Supuestos metodológicos y trazabilidad del escenario ({formatInt(result.assumptions.length)})
+            </h2>
+          </div>
+          <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+            Sin truncado · 100 % visibles
+          </span>
+        </div>
+        <ul className="grid md:grid-cols-2 gap-2.5 text-xs text-ink-muted leading-relaxed">
+          {result.assumptions.map((line) => (
+            <li
+              key={line}
+              className="rounded-xl border border-border-epm bg-canvas/70 px-3.5 py-2.5 min-w-0"
+            >
+              {line}
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {/* Adaptive segment contribution strip */}
       {(result.segment_contributions ?? []).length > 0 && (
