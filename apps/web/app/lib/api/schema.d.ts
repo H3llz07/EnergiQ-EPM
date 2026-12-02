@@ -225,6 +225,13 @@ export interface components {
             /** Metric Value */
             metric_value: string;
         };
+        /** ConfidenceInterval90 */
+        ConfidenceInterval90: {
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+        };
         /** CorrelationFinding */
         CorrelationFinding: {
             /** Category */
@@ -353,6 +360,7 @@ export interface components {
         ElNinoSimulationResponse: {
             /** Assumptions */
             assumptions: string[];
+            avoided_peak_mw_ci90?: components["schemas"]["ConfidenceInterval90"] | null;
             /** Cohort Avoided Peak Mw */
             cohort_avoided_peak_mw: number;
             /** Cohort Saved Gwh */
@@ -391,6 +399,7 @@ export interface components {
             sample_households: number;
             /** Sample Saved Gwh */
             sample_saved_gwh: number;
+            saved_gwh_ci90?: components["schemas"]["ConfidenceInterval90"] | null;
             /** Segment Contributions */
             segment_contributions?: components["schemas"]["ElNinoSegmentContribution"][];
         };
@@ -785,6 +794,20 @@ export interface components {
             /** Share Pct */
             share_pct: number;
         };
+        /** RiskDriverAttribution */
+        RiskDriverAttribution: {
+            /** Contribution */
+            contribution: number;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "increases_risk" | "reduces_risk";
+            /** Feature */
+            feature: string;
+            /** Label */
+            label: string;
+        };
         /** SegmentSilhouetteRow */
         SegmentSilhouetteRow: {
             /** Count */
@@ -829,6 +852,8 @@ export interface components {
             level: "bajo" | "medio" | "alto";
             /** Projected Bill Increase Cop */
             projected_bill_increase_cop: number;
+            /** Risk Driver Attributions */
+            risk_driver_attributions?: components["schemas"]["RiskDriverAttribution"][];
             /** Risk Drivers */
             risk_drivers?: string[];
             /** Score */
@@ -903,6 +928,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                    "text/csv": unknown;
                 };
             };
         };
@@ -923,6 +949,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                    "text/csv": unknown;
                 };
             };
         };
@@ -943,6 +970,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                    "text/csv": unknown;
                 };
             };
         };

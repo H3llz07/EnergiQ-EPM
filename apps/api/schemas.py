@@ -182,6 +182,11 @@ class ElNinoSegmentContribution(BaseModel):
     share_pct: float
 
 
+class ConfidenceInterval90(BaseModel):
+    lower: float
+    upper: float
+
+
 class ElNinoSimulationResponse(BaseModel):
     dataset_mode: DatasetMode
     preset: str
@@ -191,6 +196,8 @@ class ElNinoSimulationResponse(BaseModel):
     cohort_scale_households: int
     cohort_avoided_peak_mw: float
     cohort_saved_gwh: float
+    avoided_peak_mw_ci90: ConfidenceInterval90 | None = None
+    saved_gwh_ci90: ConfidenceInterval90 | None = None
     projected_high_risk_households: int
     protected_households_from_mora: int = 0
     equivalent_peak_homes: int = 0
@@ -207,6 +214,13 @@ class IceSubIndices(BaseModel):
     calidad_electrica: float | None = None
 
 
+class RiskDriverAttribution(BaseModel):
+    feature: str
+    label: str
+    contribution: float
+    direction: Literal["increases_risk", "reduces_risk"]
+
+
 class TariffRiskSummary(BaseModel):
     score: float
     level: RiskLevel
@@ -215,6 +229,7 @@ class TariffRiskSummary(BaseModel):
     days_overdue: int
     delinquency_probability: float = 0.0
     risk_drivers: list[str] = Field(default_factory=list)
+    risk_driver_attributions: list[RiskDriverAttribution] = Field(default_factory=list)
 
 
 class HourlyCurvePoint(BaseModel):

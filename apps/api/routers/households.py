@@ -21,6 +21,7 @@ from apps.api.schemas import (
     HouseholdSimulationResponse,
     IceSubIndices,
     RecommendationItem,
+    RiskDriverAttribution,
     TariffRiskSummary,
 )
 from apps.api.store import ArtifactStore
@@ -29,6 +30,43 @@ from energiq.analytics.simulation import simulate_household_actions
 from energiq.config import EnergiQConfig
 
 router = APIRouter(tags=["households"])
+
+
+def _safe_json_list(raw: Any) -> list[Any]:
+    """Parse serialized JSON ensuring the decoded payload is strictly a list."""
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _parse_risk_drivers(raw: Any) -> tuple[list[str], list[RiskDriverAttribution]]:
+    items = _safe_json_list(raw)
+    labels: list[str] = []
+    attributions: list[RiskDriverAttribution] = []
+
+    for item in items:
+        if isinstance(item, dict) and {"feature", "label", "contribution", "direction"}.issubset(
+            item.keys()
+        ):
+            direction = (
+                "increases_risk" if str(item["direction"]) == "increases_risk" else "reduces_risk"
+            )
+            attr = RiskDriverAttribution(
+                feature=str(item["feature"]),
+                label=str(item["label"]),
+                contribution=round(float(item["contribution"]), 4),
+                direction=direction,
+            )
+            attributions.append(attr)
+            labels.append(attr.label)
+        elif item is not None:
+            labels.append(str(item))
+
+    return labels[:3], attributions[:4]
 
 
 def _load_household_base(
@@ -42,7 +80,7 @@ def _load_household_base(
             status_code=404,
             detail=f"Hogar '{household_id}' no encontrado en el conjunto de datos actual.",
         )
-    hh_recs = store.load_household_recommendations(household_id)
+    hh_recs = store.load_household_recommendations(household_id)[:3]
     return hh_row, hh_recs, dataset_mode
 
 
@@ -79,10 +117,12 @@ def get_household_detail(
         for ev in raw_anomalies
     ]
 
-    raw_layer2 = hh_row.get("end_use_layer2_json")
-    layer2_items = json.loads(raw_layer2) if isinstance(raw_layer2, str) and raw_layer2 else []
-    raw_drivers = hh_row.get("risk_drivers_json")
-    risk_drivers = json.loads(raw_drivers) if isinstance(raw_drivers, str) and raw_drivers else []
+    layer2_raw_items = [
+        item
+        for item in _safe_json_list(hh_row.get("end_use_layer2_json"))
+        if isinstance(item, dict)
+    ]
+    risk_drivers, risk_attributions = _parse_risk_drivers(hh_row.get("risk_drivers_json"))
     risk_score_val = round(float(hh_row.get("tariff_risk_score") or 0.0), 2)
     delinquency_prob = round(
         float(
@@ -122,7 +162,8 @@ def get_household_detail(
             ),
             days_overdue=int(hh_row.get("days_overdue") or 0),
             delinquency_probability=delinquency_prob,
-            risk_drivers=[str(d) for d in risk_drivers[:3]],
+            risk_drivers=risk_drivers,
+            risk_driver_attributions=risk_attributions,
         ),
         monthly_kwh=round(float(hh_row.get("monthly_kwh") or 0.0), 2),
         peak_hours=list(cfg.el_nino.peak_hours),
@@ -137,7 +178,7 @@ def get_household_detail(
                     float(hh_row.get("componente_reactiva_o_picos_pct") or 0.0), 2
                 ),
             ),
-            layer_2_orientative=[EndUseLayer2Range(**item) for item in layer2_items],
+            layer_2_orientative=[EndUseLayer2Range(**item) for item in layer2_raw_items],
             coherence_score=round(float(hh_row.get("coherence_score") or 0.0), 3),
             methodology_note=cfg.end_use_proxies.methodology_note,
         ),
@@ -156,7 +197,7 @@ def get_household_detail(
                 trigger_signal_label=str(r.get("trigger_signal_label") or ""),
                 projected_ice_delta=round(float(r.get("projected_ice_delta") or 0.0), 1),
             )
-            for r in hh_recs[:3]
+            for r in hh_recs
         ],
     )
 

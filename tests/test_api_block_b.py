@@ -237,3 +237,158 @@ def test_exports_csv_and_missing_artifacts_503(
     empty_dir.mkdir()
     monkeypatch.setattr(settings, "DATA_PATH", empty_dir)
     assert client.get("/api/households/HH_0001").status_code == 503
+
+
+def test_el_nino_csv_fallback_blocks_synthetic_demo_privacy_bypass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty_data = tmp_path / "empty_data"
+    empty_data.mkdir()
+    outputs_dir = tmp_path / "outputs"
+    outputs_dir.mkdir()
+    (outputs_dir / "escenarios_el_nino.csv").write_text(
+        "escenario,cohorte_mw_evitados_punta\nBase,4.352\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(settings, "DATA_PATH", empty_data)
+    monkeypatch.setattr(settings, "OUTPUTS_PATH", outputs_dir)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+
+    client = TestClient(app)
+    res = client.get("/api/exports/el-nino.csv")
+    assert res.status_code == 503
+
+
+def test_csv_exports_sanitize_formula_injection_while_preserving_numbers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_full_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    # Inject malicious formula payloads and legitimate negative float into artifacts
+    hh_path = tmp_path / "households_ice.parquet"
+    hh_df = pl.read_parquet(hh_path).with_columns(
+        pl.Series("segment_label", ["=CMD|' /C calc'!A0", "@SUM(1+1)"]),
+        pl.Series("ice_score", [-0.42, 82.0]),
+    )
+    hh_df.write_parquet(hh_path)
+
+    recs_path = tmp_path / "recommendations.parquet"
+    recs_df = pl.read_parquet(recs_path).with_columns(
+        pl.Series("rule_reason", ["+2+3", "-1+1", "\tcmd"]),
+        pl.Series("trigger_signal_label", ["Señal A", "Señal B", "Señal C"]),
+        pl.Series("is_official_epm", [True, True, False]),
+        pl.Series("priority_rank", [1, 2, 1]),
+        pl.Series("projected_ice_delta", [3.0, 2.0, 1.5]),
+    )
+    recs_df.write_parquet(recs_path)
+
+    outputs_dir = tmp_path / "outputs"
+    outputs_dir.mkdir()
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "OUTPUTS_PATH", outputs_dir)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+
+    client = TestClient(app)
+    ice_csv = client.get("/api/exports/ice-table.csv")
+    assert ice_csv.status_code == 200
+    assert "'=CMD|' /C calc'!A0" in ice_csv.text
+    assert "'@SUM(1+1)" in ice_csv.text
+    assert ",-0.42," in ice_csv.text
+    assert "',-0.42" not in ice_csv.text
+
+    port_csv = client.get("/api/exports/portafolio.csv")
+    assert port_csv.status_code == 200
+    assert "'+2+3" in port_csv.text
+    assert "'-1+1" in port_csv.text
+    assert "'\tcmd" in port_csv.text
+
+
+def test_ci90_signed_attributions_slice_alignment_and_non_list_json_resilience(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_full_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    hh_path = tmp_path / "households_ice.parquet"
+    signed_json = json.dumps(
+        [
+            {
+                "feature": "_prior_overdue_norm",
+                "label": "Historial de atraso en periodo previo",
+                "contribution": 0.42,
+                "direction": "increases_risk",
+            },
+            {
+                "feature": "load_factor",
+                "label": "Alta uniformidad del perfil horario",
+                "contribution": -0.09,
+                "direction": "reduces_risk",
+            },
+        ],
+        ensure_ascii=False,
+    )
+    hh_df = pl.read_parquet(hh_path).with_columns(
+        pl.Series("risk_drivers_json", [signed_json, '{"unexpected": "object"}']),
+        pl.Series(
+            "end_use_layer2_json",
+            [
+                pl.read_parquet(hh_path)["end_use_layer2_json"][0],
+                '{"not": "a list"}',
+            ],
+        ),
+    )
+    hh_df.write_parquet(hh_path)
+
+    # Seed 4 recommendations for HH_0001; API must align slice [:3] across detail & simulate
+    recs_df = pl.DataFrame(
+        {
+            "household_id": ["HH_0001"] * 4,
+            "offer_id": ["OFF_1", "OFF_2", "OFF_3", "OFF_4"],
+            "title": ["O1", "O2", "O3", "O4"],
+            "category": ["flexibilidad"] * 4,
+            "description": ["D1", "D2", "D3", "D4"],
+            "saving_kwh_month": [10.0, 8.0, 6.0, 50.0],
+            "saving_cop_month": [7700.0, 6160.0, 4620.0, 38500.0],
+            "peak_reduction_kw": [0.1, 0.08, 0.05, 0.4],
+            "estimated_cost_cop": [0, 0, 0, 0],
+            "rule_reason": ["R1", "R2", "R3", "R4"],
+        }
+    )
+    recs_df.write_parquet(tmp_path / "recommendations.parquet")
+
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+    client = TestClient(app)
+
+    nino_res = client.post("/api/portfolio/el-nino/simulate", json={"preset": "base"})
+    assert nino_res.status_code == 200
+    nino_data = nino_res.json()
+    assert "avoided_peak_mw_ci90" in nino_data
+    assert "saved_gwh_ci90" in nino_data
+    assert nino_data["avoided_peak_mw_ci90"]["lower"] <= nino_data["cohort_avoided_peak_mw"]
+    assert nino_data["cohort_avoided_peak_mw"] <= nino_data["avoided_peak_mw_ci90"]["upper"]
+
+    hh1_res = client.get("/api/households/HH_0001")
+    assert hh1_res.status_code == 200
+    hh1_data = hh1_res.json()
+    assert len(hh1_data["recommendations"]) == 3
+    attrs = hh1_data["tariff_risk"]["risk_driver_attributions"]
+    assert len(attrs) == 2
+    assert attrs[0]["direction"] == "increases_risk"
+    assert attrs[1]["direction"] == "reduces_risk"
+    assert hh1_data["tariff_risk"]["risk_drivers"][0] == "Historial de atraso en periodo previo"
+
+    # OFF_4 is outside the top-3 slice, so simulate must ignore it
+    sim_res = client.post(
+        "/api/households/HH_0001/simulate",
+        json={"selected_offer_ids": ["OFF_1", "OFF_4"]},
+    )
+    assert sim_res.status_code == 200
+    assert sim_res.json()["selected_offer_ids"] == ["OFF_1"]
+
+    # Non-list JSON in HH_0002 must not raise 500
+    hh2_res = client.get("/api/households/HH_0002")
+    assert hh2_res.status_code == 200
+    assert hh2_res.json()["end_uses"]["layer_2_orientative"] == []
+    assert hh2_res.json()["tariff_risk"]["risk_driver_attributions"] == []
