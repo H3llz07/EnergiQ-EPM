@@ -16,8 +16,8 @@ import {
 import { AnimatePresence, m } from "motion/react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useAppState } from "~/context/AppStateContext";
+import { useWorkspaceShell } from "~/context/WorkspaceShellContext";
 import { SPRING_SHEET, SPRING_SNAPPY } from "~/lib/motion";
-import { useWorkspaceShell } from "~/routes/workspace-layout";
 import { BrandLogo } from "./BrandLogo";
 import { DemoBanner } from "./DemoBanner";
 import { useLenisControl } from "./MotionProviders";
