@@ -7,6 +7,7 @@ import {
   Legend,
   Line,
   ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   Tooltip,
@@ -17,6 +18,13 @@ import type { HouseholdDetailResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE, getPeakWindowMeta } from "~/lib/chart-helpers";
 import { formatDec1, formatDec2, formatInt } from "~/lib/format";
 import { shouldAnimateCharts } from "~/lib/motion";
+
+const PEAK_REGIME_LABELS: Record<string, string> = {
+  diurno: "Diurno",
+  punta_sin: "En punta SIN",
+  nocturno: "Nocturno",
+  madrugada: "Madrugada",
+};
 
 interface HourlyCurveChartProps {
   household: HouseholdDetailResponse;
@@ -36,6 +44,7 @@ export interface HourlyCurveTooltipProps {
   payload?: ReadonlyArray<HourlyCurveTooltipPayloadItem>;
   householdId: string;
   segmentLabel: string;
+  personalPeakLabel?: string | null;
 }
 
 export function formatAnomalyTimestamp(ts: string): string {
@@ -52,18 +61,25 @@ export function HourlyCurveTooltip({
   payload,
   householdId,
   segmentLabel,
+  personalPeakLabel,
 }: HourlyCurveTooltipProps) {
   if (!active || !payload?.length || !payload[0]?.payload) return null;
   const pt = payload[0].payload;
   const hasAnomaly = pt.anomalyKw !== null && pt.anomalyKw !== undefined;
+  const isPersonalPeak = Boolean(personalPeakLabel && pt.label === personalPeakLabel);
 
   return (
     <div
       style={CHART_TOOLTIP_STYLE}
       className="space-y-1.5 rounded-[10px] border border-border-epm px-3.5 py-2.5 text-xs shadow-[var(--shadow-card)]"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-bold text-ink tabular-nums">{pt.label}</span>
+        {isPersonalPeak && (
+          <span className="inline-flex items-center rounded-full bg-epm-tint border border-[#CBE5D6] px-2 py-0.5 text-[10px] font-semibold text-epm-deep">
+            Hora pico personal 24h
+          </span>
+        )}
         {hasAnomaly && (
           <span className="inline-flex items-center rounded-full bg-risk-high-bg border border-risk-high-border px-2 py-0.5 text-[10px] font-semibold text-risk-high">
             Franja con anomalías recurrentes
@@ -87,6 +103,16 @@ export function HourlyCurveTooltip({
 export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
   const { peakStartLabel, peakEndLabel, peakWindowText } = getPeakWindowMeta(household.peak_hours);
   const anomalyTotal = household.anomaly_total_count ?? household.anomalies.length;
+  const hasPersonalPeak =
+    household.personal_peak_hour !== null && household.personal_peak_hour !== undefined;
+  const personalPeakLabel = hasPersonalPeak
+    ? `${String(household.personal_peak_hour).padStart(2, "0")}:00`
+    : null;
+  const personalPeakInSinWindow =
+    hasPersonalPeak && household.peak_hours.includes(household.personal_peak_hour as number);
+  const regimeText = household.peak_regime
+    ? (PEAK_REGIME_LABELS[household.peak_regime] ?? household.peak_regime)
+    : null;
 
   const chartData = useMemo(
     () =>
@@ -111,16 +137,29 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
       className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-ink">
             Curva horaria 24h del hogar vs. promedio de su segmento
           </h2>
           <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
-            Comparativa de potencia promedio horaria (kW) con marcadores en franjas donde el medidor
-            AMI detectó anomalías recurrentes (≥ 3%, MAD).
+            Comparativa de potencia promedio horaria (kW) con espectro completo 24h, ventana punta
+            del SIN y franjas donde el medidor AMI detectó anomalías recurrentes (≥ 3%, MAD).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {personalPeakLabel && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-epm-tint border border-[#CBE5D6] px-2.5 py-1 font-semibold text-epm-deep tabular-nums">
+              Pico personal 24h: {personalPeakLabel}
+              {household.personal_peak_kw !== null &&
+                household.personal_peak_kw !== undefined &&
+                ` (${formatDec2(household.personal_peak_kw)} kW)`}
+              {regimeText
+                ? ` · ${regimeText}`
+                : personalPeakInSinWindow
+                  ? " · En punta SIN"
+                  : " · Fuera de punta SIN"}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-peak-tint border border-[#EBD282] px-2.5 py-1 font-semibold text-[#6F4F00]">
             Ventana punta {peakWindowText}
           </span>
@@ -144,6 +183,21 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               stroke="#E5B82E"
               strokeOpacity={0.5}
             />
+            {personalPeakLabel && (
+              <ReferenceLine
+                x={personalPeakLabel}
+                stroke="#0F4C5C"
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                label={{
+                  value: `Pico personal ${personalPeakLabel}`,
+                  position: "insideTopRight",
+                  fill: "#0F4C5C",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              />
+            )}
             <XAxis
               dataKey="label"
               tick={{ fontSize: 11, fill: "#52635B" }}
@@ -162,6 +216,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
                 <HourlyCurveTooltip
                   householdId={household.household_id}
                   segmentLabel={household.segment_label}
+                  personalPeakLabel={personalPeakLabel}
                 />
               }
             />

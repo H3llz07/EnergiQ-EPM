@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Download, Printer } from "lucide-react";
+import { AlertCircle, Download, Printer, Scale } from "lucide-react";
 import { isRouteErrorResponse, Link, useNavigate } from "react-router";
 import { AppShell } from "~/components/AppShell";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
@@ -19,7 +19,29 @@ import {
   type HouseholdSimulationResponse,
   type QuestionKey,
 } from "~/lib/api/client";
+import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
 import type { Route } from "./+types/hogar.$id";
+
+const CREG_BAND_META: Record<
+  string,
+  { badgeText: string; badgeClass: string; boxClass: string }
+> = {
+  incentivo_lt_90: {
+    badgeText: "Banda <90% · Zona de incentivo",
+    badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",
+    boxClass: "border-[#CBE5D6] bg-epm-tint/40",
+  },
+  neutral_90_110: {
+    badgeText: "Banda 90–110% · Dentro de meta",
+    badgeClass: "bg-canvas text-ink border-border-epm",
+    boxClass: "border-border-epm bg-surface",
+  },
+  recargo_gt_110: {
+    badgeText: "Banda >110% · Riesgo de recargo",
+    badgeClass: "bg-risk-medium-bg text-risk-medium border-risk-medium-border",
+    boxClass: "border-risk-medium-border bg-risk-medium-bg/55",
+  },
+};
 
 export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
   const id = params.id || "HH_0001";
@@ -207,6 +229,12 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         puntaje_total: household.ice_score,
         subindices: household.subindices,
       },
+      pico_personal_24h: {
+        hora: household.personal_peak_hour ?? null,
+        potencia_kw: household.personal_peak_kw ?? null,
+        regimen: household.peak_regime ?? null,
+      },
+      meta_creg_101_120: household.creg_101_120 ?? null,
       riesgo_tarifario_separado: household.tariff_risk,
       usos_finales: household.end_uses,
       recomendaciones: household.recommendations,
@@ -220,6 +248,19 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  const creg = household.creg_101_120 ?? null;
+  const cregMeta = creg
+    ? (CREG_BAND_META[creg.band] ?? CREG_BAND_META.neutral_90_110)
+    : null;
+  const effectiveTariff =
+    household.monthly_kwh > 0 && household.tariff_risk.current_bill_cop > 0
+      ? household.tariff_risk.current_bill_cop / household.monthly_kwh
+      : 770;
+  const estSurchargeCop =
+    creg && creg.band === "recargo_gt_110" && creg.excess_kwh_month > 0
+      ? creg.excess_kwh_month * Math.max(0, creg.surcharge_factor - 1) * effectiveTariff
+      : 0;
 
   return (
     <AppShell
@@ -279,6 +320,65 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         <PaymentHealthCard tariffRisk={household.tariff_risk} />
       </section>
 
+      {creg && cregMeta && (
+        <section
+          id="meta-creg-101-120"
+          aria-labelledby="creg-goal-heading"
+          className={`rounded-2xl border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3 print-break-avoid ${cregMeta.boxClass}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Scale className="size-4 text-epm-deep shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0">
+                <h2 id="creg-goal-heading" className="text-sm sm:text-base font-bold text-ink">
+                  Meta CREG 101 120 (2026) — Seguimiento individual de meta y banda
+                </h2>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Comparación de consumo reciente frente a la meta diaria del hogar. Exento de
+                  recargo si opera en modalidad PREPAGO (CREG 101 120/126/142).
+                </p>
+              </div>
+            </div>
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold shrink-0 ${cregMeta.badgeClass}`}
+            >
+              {cregMeta.badgeText}
+            </span>
+          </div>
+
+          <dl className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+              <dt className="text-ink-muted">Meta diaria 12m</dt>
+              <dd className="mt-0.5 text-sm font-bold text-ink">
+                {formatDec2(creg.meta_daily_kwh)} kWh/día
+              </dd>
+            </div>
+            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+              <dt className="text-ink-muted">Consumo diario reciente</dt>
+              <dd className="mt-0.5 text-sm font-bold text-ink">
+                {formatDec2(creg.recent_daily_kwh)} kWh/día ({formatDec1(creg.ratio_pct)}%)
+              </dd>
+            </div>
+            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+              <dt className="text-ink-muted">Excedente mensual sobre meta</dt>
+              <dd className="mt-0.5 text-sm font-bold text-ink">
+                {formatDec1(creg.excess_kwh_month)} kWh/mes
+              </dd>
+            </div>
+            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+              <dt className="text-ink-muted">Recargo estimado CREG / mes</dt>
+              <dd
+                className={`mt-0.5 text-sm font-bold ${
+                  estSurchargeCop > 0 ? "text-risk-high" : "text-epm-deep"
+                }`}
+              >
+                {estSurchargeCop > 0 ? `${formatCop(estSurchargeCop)}/mes` : "$ 0 (sin recargo)"}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
+
       <SectionTabs
         ariaLabel="Secciones de la ficha del hogar"
         activeTabId={activeTab}
@@ -299,7 +399,13 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
               id: "usos",
               label: "Usos Finales (2 Capas)",
               printTitle: "Desagregación de usos finales",
-              content: <EndUsesTwoLayersCard endUses={household.end_uses} />,
+              content: (
+                <EndUsesTwoLayersCard
+                  endUses={household.end_uses}
+                  recommendations={household.recommendations}
+                  onJumpToRelief={() => setActiveTab("alivio")}
+                />
+              ),
             },
             {
               id: "alivio",

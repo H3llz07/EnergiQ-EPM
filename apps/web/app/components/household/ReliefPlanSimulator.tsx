@@ -23,6 +23,9 @@ export function ReliefPlanSimulator({
   onToggleOffer,
 }: ReliefPlanSimulatorProps) {
   const { peakWindowText } = getPeakWindowMeta(household.peak_hours);
+  const nilmLabelsByKey = new Map(
+    household.end_uses.layer_2_orientative.map((item) => [item.key, item.label]),
+  );
   const animatedSavingCop = useAnimatedNumber(simResult?.saving_cop_month ?? 0);
   const animatedNewBill = useAnimatedNumber(simResult?.new_estimated_bill_cop ?? 0);
   const animatedProjectedIce = useAnimatedNumber(
@@ -95,6 +98,9 @@ export function ReliefPlanSimulator({
         <div className="space-y-2.5">
           {household.recommendations.map((action) => {
             const checked = selectedOfferIds.includes(action.offer_id);
+            const nilmLabel = action.linked_nilm_signal_key
+              ? (nilmLabelsByKey.get(action.linked_nilm_signal_key) ?? action.linked_nilm_signal_key)
+              : null;
             return (
               <label
                 key={action.offer_id}
@@ -133,6 +139,14 @@ export function ReliefPlanSimulator({
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {nilmLabel && (
+                      <span
+                        data-nilm-link={action.linked_nilm_signal_key}
+                        className="rounded-full bg-epm-tint border border-[#CBE5D6] text-epm-deep px-2 py-0.5 font-semibold"
+                      >
+                        Señal NILM: {nilmLabel}
+                      </span>
+                    )}
                     {action.trigger_signal_label && (
                       <span className="rounded-full bg-subtle text-epm-deep px-2 py-0.5 font-semibold">
                         {action.trigger_signal_label}
