@@ -297,10 +297,19 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
                 {`${formatInt(result.protected_households_from_mora ?? 0)} protegibles`}
               </strong>
             </p>
+            {result.sample_high_risk_households !== null &&
+              result.sample_high_risk_households !== undefined && (
+                <p className="mt-1 text-[11px] text-ink-muted tabular-nums">
+                  Muestra:{" "}
+                  <strong className="text-ink">
+                    {formatInt(result.sample_high_risk_households)} de{" "}
+                    {formatInt(result.sample_households)} hogares
+                  </strong>
+                </p>
+              )}
           </div>
           <Link
             to="/epm/clientes?risk_level=alto"
-            viewTransition
             className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-risk-high hover:underline"
           >
             <span>Priorizar en Cartera</span>

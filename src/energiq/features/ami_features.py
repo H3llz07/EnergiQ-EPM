@@ -394,6 +394,20 @@ def extract_ami_features(
     )
 
 
+def normalize_cycle_date_expr(col_name: str = "cycle_date") -> pl.Expr:
+    """Parse cycle dates (`YYYY-MM-DD`, ISO datetime, or `YYYY-MM`) to naive Datetime(us)."""
+    text = pl.col(col_name).cast(pl.String).str.strip_chars()
+    ym_expanded = (
+        pl.when(text.str.contains(r"^\d{4}-\d{2}$")).then(text + pl.lit("-01")).otherwise(text)
+    )
+    return pl.coalesce(
+        [
+            ym_expanded.str.to_datetime(strict=False),
+            ym_expanded.str.to_date("%Y-%m-%d", strict=False).cast(pl.Datetime("us")),
+        ]
+    )
+
+
 def compute_ami_features_until(
     ami_frame: pl.LazyFrame | pl.DataFrame,
     cutoffs_df: pl.DataFrame,
@@ -425,13 +439,7 @@ def compute_ami_features_until(
     elif cutoff_dtype == pl.Date:
         cycle_expr = pl.col("cycle_date").cast(pl.Datetime("us"))
     else:
-        text = pl.col("cycle_date").cast(pl.String).str.strip_chars()
-        cycle_expr = pl.coalesce(
-            [
-                text.str.to_datetime(strict=False),
-                text.str.to_date("%Y-%m-%d", strict=False).cast(pl.Datetime("us")),
-            ]
-        )
+        cycle_expr = normalize_cycle_date_expr("cycle_date")
 
     normalized_cutoffs = (
         cutoffs_df.select(

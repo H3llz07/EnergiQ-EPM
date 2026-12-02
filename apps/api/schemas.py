@@ -198,6 +198,7 @@ class ElNinoSimulationResponse(BaseModel):
     cohort_saved_gwh: float
     avoided_peak_mw_ci90: ConfidenceInterval90 | None = None
     saved_gwh_ci90: ConfidenceInterval90 | None = None
+    sample_high_risk_households: int | None = None
     projected_high_risk_households: int
     protected_households_from_mora: int = 0
     equivalent_peak_homes: int = 0

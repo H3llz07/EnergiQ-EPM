@@ -217,3 +217,10 @@ def test_ami_features_recurrence_and_null_exclusion_and_until_cutoff() -> None:
     assert r0["hours_observed"] == 214
     assert r1["hours_observed"] == 19 * 24 - 2
     assert r0["anomaly_rate"] != r1["anomaly_rate"] or r0["monthly_kwh"] > 0.0
+
+    # Synthetic billing_period format ("YYYY-MM") must expand to YYYY-MM-01 and parse cleanly
+    ym_cutoffs = pl.DataFrame({"household_id": ["HH_REC"], "cycle_date": ["2026-02"]})
+    ym_df = compute_ami_features_until(ami_lf, ym_cutoffs, peak_hours=[18, 19, 20])
+    assert ym_df.height == 1
+    assert ym_df.row(0, named=True)["hours_observed"] == 718
+    assert ym_df.row(0, named=True)["peak_share"] > 0.0
