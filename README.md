@@ -21,7 +21,7 @@ Plataforma analítica reproducible y aplicación web local para convertir teleme
 - **Core Analítico (`src/energiq/`):** Python `3.12` + **Polars** (`LazyFrame`), NumPy, SciPy, scikit-learn, Pydantic v2 y Typer CLI.
 - **API (`apps/api/`):** FastAPI + Uvicorn + `ArtifactStore` cacheado por `mtime` + exportador OpenAPI (`apps/api/openapi.json`).
 - **Frontend (`apps/web/`):** React 19 + React Router v8 (`ssr: false`) + Tailwind CSS v4 + Recharts 3 + fuentes locales `@fontsource/plus-jakarta-sans` (100 % offline) + tipos generados (`schema.d.ts`).
-- **Notebook Reproducible (`notebooks/energiq_reproducible.ipynb`):** Recorrido técnico en modo EPM-estricto importando directamente `src/energiq/` (sin código duplicado ni outputs guardados en Git).
+- **Notebook Reproducible (`notebooks/energiq_reproducible.ipynb`):** Recorrido técnico de **9 fases** en modo EPM-estricto importando directamente `src/energiq/` (incluye conciliación facturas↔AMI, espectro 24h, bandas CREG 101 120, puente NILM y Diseño de Piloto M&V IPMVP Opción C, sin código duplicado ni outputs en Git).
 
 ---
 
@@ -39,7 +39,7 @@ wsl docker compose up --build
 **Modo datos reales EPM (`epm_real`, 100 % local):**
 ```powershell
 uv sync --python 3.12
-uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --mode epm_real
+uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --dataset-mode epm_real
 $env:DATASET_MODE = "epm_real"
 wsl docker compose up --build
 ```
@@ -53,7 +53,7 @@ pnpm --dir apps/web install --frozen-lockfile
 
 # 2. Auditar y ejecutar pipeline (usa data/raw/epm si copiaste datos-reto.zip, o synthetic)
 uv run energiq audit --raw-dir data/raw/epm
-uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --mode epm_real
+uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --dataset-mode epm_real
 
 # 3. Levantar API (terminal 1) y Web (terminal 2)
 uv run uvicorn apps.api.main:app --reload --port 8000
@@ -97,4 +97,4 @@ Para ver comandos detallados y pruebas rápidas con `curl`, consulta [QUICKGUIDE
 
 ## 6. Documentación Técnica
 
-- [01 — PRD](docs/01-PRD.md) · [02 — Arquitectura](docs/02-ARCHITECTURE.md) · [03 — Metodología Analítica](docs/03-ANALYTICAL-METHODOLOGY.md) · [04 — Sistema de Diseño](docs/04-DESIGN-SYSTEM.md) · [05 — Flujo de Equipo](docs/05-TEAM-WORKFLOW.md) · [06 — Guion Demo 3 min](docs/06-DEMO-SCRIPT-3MIN.md) · [ADRs](docs/adr/)
+- [01 — PRD](docs/01-PRD.md) · [02 — Arquitectura](docs/02-ARCHITECTURE.md) · [03 — Metodología Analítica](docs/03-ANALYTICAL-METHODOLOGY.md) · [04 — Sistema de Diseño](docs/04-DESIGN-SYSTEM.md) · [05 — Flujo de Equipo](docs/05-TEAM-WORKFLOW.md) · [06 — Guion Demo 3 min](docs/06-DEMO-SCRIPT-3MIN.md) · [07 — Resumen Resultados EPM (H01–H22)](docs/07-RESUMEN-RESULTADOS-EPM.md) · [ADRs](docs/adr/)

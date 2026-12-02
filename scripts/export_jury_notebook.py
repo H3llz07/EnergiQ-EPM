@@ -1,4 +1,4 @@
-"""Local reproducible exporter for the EnergiQ 8-phase jury notebook."""
+"""Local reproducible exporter for the EnergiQ 9-phase jury notebook."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def export_jury_notebook(
     smoke_days: int | None = None,
     timeout: int = 300,
 ) -> dict[str, str]:
-    """Execute the 8-phase notebook without mutating the source file and export ipynb + html."""
+    """Execute the 9-phase notebook without mutating the source file and export ipynb + html."""
     nb_path = Path(notebook_path).resolve()
     out_dir = Path(outputs_dir).resolve()
     proc_dir = Path(processed_dir).resolve()
@@ -97,7 +97,7 @@ def export_jury_notebook(
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Ejecuta localmente el notebook narrativo de 8 fases sobre data/raw/epm/ "
+            "Ejecuta localmente el notebook narrativo de 9 fases sobre data/raw/epm/ "
             "y exporta los entregables gitignoreados en outputs/."
         )
     )
