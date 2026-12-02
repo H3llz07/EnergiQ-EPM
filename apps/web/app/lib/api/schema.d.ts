@@ -225,6 +225,27 @@ export interface components {
             /** Metric Value */
             metric_value: string;
         };
+        /** BillingAmiReconciliation */
+        BillingAmiReconciliation: {
+            /**
+             * Cycles Compared
+             * @default 0
+             */
+            cycles_compared: number;
+            /** Mean Abs Diff Pct */
+            mean_abs_diff_pct?: number | null;
+            /** Median Ratio */
+            median_ratio?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** P25 Ratio */
+            p25_ratio?: number | null;
+            /** P75 Ratio */
+            p75_ratio?: number | null;
+        };
         /** ConfidenceInterval90 */
         ConfidenceInterval90: {
             /** Lower */
@@ -268,14 +289,57 @@ export interface components {
             /** Var Y Label */
             var_y_label: string;
         };
+        /** CregGoalSummary */
+        CregGoalSummary: {
+            /**
+             * Band
+             * @default neutral_90_110
+             */
+            band: string;
+            /**
+             * Excess Kwh Month
+             * @default 0
+             */
+            excess_kwh_month: number;
+            /**
+             * Meta Daily Kwh
+             * @default 0
+             */
+            meta_daily_kwh: number;
+            /**
+             * Ratio Pct
+             * @default 0
+             */
+            ratio_pct: number;
+            /**
+             * Recent Daily Kwh
+             * @default 0
+             */
+            recent_daily_kwh: number;
+            /**
+             * Surcharge Factor
+             * @default 1.3
+             */
+            surcharge_factor: number;
+        };
         /** DataStatusResponse */
         DataStatusResponse: {
+            /**
+             * Active K
+             * @default 0
+             */
+            active_k: number;
             /** Active Subindices */
             active_subindices: string[];
             /** Assumptions */
             assumptions: string[];
             /** Avg Nilm Coherence */
             avg_nilm_coherence?: number | null;
+            billing_ami_reconciliation?: components["schemas"]["BillingAmiReconciliation"] | null;
+            /** Billing Status Audit */
+            billing_status_audit?: {
+                [key: string]: unknown;
+            };
             /** Correlations */
             correlations?: components["schemas"]["CorrelationFinding"][];
             /**
@@ -285,8 +349,15 @@ export interface components {
             dataset_mode: "synthetic_demo" | "epm_real";
             /** Default Household Id */
             default_household_id?: string | null;
+            /** External References */
+            external_references?: components["schemas"]["ExternalReferenceItem"][];
             /** Generated At */
             generated_at: string;
+            /**
+             * Has Notifications
+             * @default false
+             */
+            has_notifications: boolean;
             /** Has Power Quality */
             has_power_quality: boolean;
             /** Insufficient Households */
@@ -299,6 +370,8 @@ export interface components {
              * @default false
              */
             peer_stratification_used: boolean;
+            /** Pillar Impact Matrix */
+            pillar_impact_matrix?: components["schemas"]["PillarImpactRow"][];
             /** Sensitivity */
             sensitivity: components["schemas"]["WeightSensitivityRow"][];
             /** Silhouette Rows */
@@ -365,10 +438,25 @@ export interface components {
             avoided_peak_mw_ci90?: components["schemas"]["ConfidenceInterval90"] | null;
             /** Cohort Avoided Peak Mw */
             cohort_avoided_peak_mw: number;
+            /**
+             * Cohort Creg Surcharge Households
+             * @default 0
+             */
+            cohort_creg_surcharge_households: number;
+            /**
+             * Cohort Saved Cop
+             * @default 0
+             */
+            cohort_saved_cop: number;
             /** Cohort Saved Gwh */
             cohort_saved_gwh: number;
             /** Cohort Scale Households */
             cohort_scale_households: number;
+            /**
+             * Creg Surcharge Cop Avoided
+             * @default 0
+             */
+            creg_surcharge_cop_avoided: number;
             /**
              * Dataset Mode
              * @enum {string}
@@ -394,6 +482,11 @@ export interface components {
             protected_households_from_mora: number;
             /** Sample Avoided Peak Mw */
             sample_avoided_peak_mw: number;
+            /**
+             * Sample Creg Surcharge Households
+             * @default 0
+             */
+            sample_creg_surcharge_households: number;
             /** Sample High Risk Households */
             sample_high_risk_households?: number | null;
             /**
@@ -401,6 +494,11 @@ export interface components {
              * @default 0
              */
             sample_households: number;
+            /**
+             * Sample Saved Cop
+             * @default 0
+             */
+            sample_saved_cop: number;
             /** Sample Saved Gwh */
             sample_saved_gwh: number;
             saved_gwh_ci90?: components["schemas"]["ConfidenceInterval90"] | null;
@@ -409,12 +507,52 @@ export interface components {
         };
         /** EndUseLayer1 */
         EndUseLayer1: {
+            /**
+             * Bloque Diurno Cop Month
+             * @default 0
+             */
+            bloque_diurno_cop_month: number;
+            /**
+             * Bloque Diurno Kwh Month
+             * @default 0
+             */
+            bloque_diurno_kwh_month: number;
             /** Bloque Diurno Pct */
             bloque_diurno_pct: number;
+            /**
+             * Carga Base Cop Month
+             * @default 0
+             */
+            carga_base_cop_month: number;
+            /**
+             * Carga Base Kwh Month
+             * @default 0
+             */
+            carga_base_kwh_month: number;
             /** Carga Base Pct */
             carga_base_pct: number;
+            /**
+             * Componente Reactiva O Picos Cop Month
+             * @default 0
+             */
+            componente_reactiva_o_picos_cop_month: number;
+            /**
+             * Componente Reactiva O Picos Kwh Month
+             * @default 0
+             */
+            componente_reactiva_o_picos_kwh_month: number;
             /** Componente Reactiva O Picos Pct */
             componente_reactiva_o_picos_pct: number;
+            /**
+             * Pico Nocturno Cop Month
+             * @default 0
+             */
+            pico_nocturno_cop_month: number;
+            /**
+             * Pico Nocturno Kwh Month
+             * @default 0
+             */
+            pico_nocturno_kwh_month: number;
             /** Pico Nocturno Pct */
             pico_nocturno_pct: number;
         };
@@ -430,6 +568,16 @@ export interface components {
              * @default 0
              */
             estimated_cop_min: number;
+            /**
+             * Estimated Kwh Max
+             * @default 0
+             */
+            estimated_kwh_max: number;
+            /**
+             * Estimated Kwh Min
+             * @default 0
+             */
+            estimated_kwh_min: number;
             /**
              * Is Orientative Proxy
              * @default true
@@ -461,6 +609,23 @@ export interface components {
             layer_2_orientative: components["schemas"]["EndUseLayer2Range"][];
             /** Methodology Note */
             methodology_note: string;
+        };
+        /** ExternalReferenceItem */
+        ExternalReferenceItem: {
+            /** Consulted At */
+            consulted_at: string;
+            /** Decision Area */
+            decision_area: string;
+            /** Document */
+            document: string;
+            /** Entity */
+            entity: string;
+            /** Justification */
+            justification: string;
+            /** Source Domain */
+            source_domain: string;
+            /** Year */
+            year: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -517,6 +682,7 @@ export interface components {
             anomaly_total_count?: number | null;
             /** Coverage Status */
             coverage_status: string;
+            creg_101_120?: components["schemas"]["CregGoalSummary"] | null;
             /**
              * Dataset Mode
              * @enum {string}
@@ -535,11 +701,17 @@ export interface components {
             monthly_kwh: number;
             /** Peak Hours */
             peak_hours: number[];
+            /** Peak Regime */
+            peak_regime?: string | null;
             /**
              * Peer Group
              * @default Portafolio global
              */
             peer_group: string;
+            /** Personal Peak Hour */
+            personal_peak_hour?: number | null;
+            /** Personal Peak Kw */
+            personal_peak_kw?: number | null;
             /** Recommendations */
             recommendations: components["schemas"]["RecommendationItem"][];
             /** Segment */
@@ -696,6 +868,8 @@ export interface components {
         PaymentModelSummary: {
             /** Brier Score */
             brier_score?: number | null;
+            /** Cancelada Policy */
+            cancelada_policy?: string | null;
             /**
              * Cv Folds
              * @default 0
@@ -714,6 +888,11 @@ export interface components {
              */
             model_name: string;
             /**
+             * Mora Cop At Risk
+             * @default 0
+             */
+            mora_cop_at_risk: number;
+            /**
              * Positive Rate
              * @default 0
              */
@@ -727,8 +906,23 @@ export interface components {
              * @default false
              */
             supervised_model_used: boolean;
+            /** Target Definition */
+            target_definition?: string | null;
             /** Top Features */
             top_features?: components["schemas"]["PaymentModelFeature"][];
+        };
+        /** PillarImpactRow */
+        PillarImpactRow: {
+            /** Decision */
+            decision: string;
+            /** Energy Impact */
+            energy_impact: string;
+            /** Finding */
+            finding: string;
+            /** Money Impact Cop */
+            money_impact_cop: string;
+            /** Pillar */
+            pillar: string;
         };
         /** PortfolioSummaryResponse */
         PortfolioSummaryResponse: {
@@ -736,6 +930,11 @@ export interface components {
             avg_ice: number;
             /** Avg Monthly Kwh */
             avg_monthly_kwh: number;
+            /**
+             * Creg Surcharge Risk Households
+             * @default 0
+             */
+            creg_surcharge_risk_households: number;
             /**
              * Dataset Mode
              * @enum {string}
@@ -745,6 +944,8 @@ export interface components {
             high_risk_households: number;
             /** Ice Histogram */
             ice_histogram: components["schemas"]["IceHistogramBin"][];
+            /** Pillar Impact Matrix */
+            pillar_impact_matrix?: components["schemas"]["PillarImpactRow"][];
             /** Segments */
             segments: components["schemas"]["SegmentSummary"][];
             /** Tariff Risk Distribution */
@@ -762,6 +963,11 @@ export interface components {
             description: string;
             /** Estimated Cost Cop */
             estimated_cost_cop: number;
+            /**
+             * Linked Nilm Signal Key
+             * @default
+             */
+            linked_nilm_signal_key: string;
             /** Offer Id */
             offer_id: string;
             /** Peak Reduction Kw */
@@ -837,6 +1043,16 @@ export interface components {
             households_count: number;
             /** Label */
             label: string;
+            /**
+             * Potential Saving Cop Month
+             * @default 0
+             */
+            potential_saving_cop_month: number;
+            /**
+             * Potential Saving Kwh Month
+             * @default 0
+             */
+            potential_saving_kwh_month: number;
             /** Segment */
             segment: string;
             /** Share Pct */

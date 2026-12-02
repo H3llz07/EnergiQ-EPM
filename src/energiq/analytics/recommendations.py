@@ -26,8 +26,8 @@ ALL_RULE_NAMES = (
 )
 
 
-def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
-    """Return vectorized (matches, fit_bonus, signal_key, signal_label, reason_expr) for a rule."""
+def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr, pl.Expr]:
+    """Return vectorized (matches, fit_bonus, sig_key, sig_label, reason_expr, nilm_key)."""
     ice = pl.col("ice_score").fill_null(55.0)
     curva = pl.col("curva_punta").fill_null(55.0)
     carga = pl.col("carga_base").fill_null(55.0)
@@ -47,22 +47,40 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
     solar_share = pl.col("solar_export_share").fill_null(0.0)
     solar_kwh = pl.col("solar_export_kwh").fill_null(0.0)
     outage_h = pl.col("voltage_outage_hours").fill_null(0)
+    creg_band = pl.col("creg_band").fill_null("neutral_90_110")
 
     # --- Official EPM Portfolio Rules ---
     if rule == "prepago_control_mora":
-        cond = (risk_lvl == "alto") | (days_od >= 15) | (prob >= 0.55) | (mora_months >= 4)
+        cond = (
+            (risk_lvl == "alto")
+            | (days_od >= 15)
+            | (prob >= 0.55)
+            | (mora_months >= 4)
+            | ((creg_band == "recargo_gt_110") & ((risk_lvl == "medio") | (prob >= 0.35)))
+        )
         fit = (
             pl.when(days_od >= 90).then(14.0).when(days_od >= 15).then(10.0).otherwise(0.0)
             + pl.when(risk_lvl == "alto").then(8.0).otherwise(0.0)
             + (prob * 10.0)
             + pl.when(mora_months >= 6).then(4.0).otherwise(0.0)
+            + pl.when(creg_band == "recargo_gt_110").then(4.5).otherwise(0.0)
         )
         reason = (
-            pl.when(days_od > 0)
+            pl.when(creg_band == "recargo_gt_110")
+            .then(
+                pl.format(
+                    "Mora {} d (riesgo '{}', prob. {}%) y consumo >110% meta CREG 101 120: "
+                    "PREPAGO controla el gasto y está exento del recargo regulatorio.",
+                    days_od,
+                    risk_lvl,
+                    (prob * 100.0).round(0).cast(pl.Int64),
+                )
+            )
+            .when(days_od > 0)
             .then(
                 pl.format(
                     "Mora registrada de {} días (riesgo '{}', prob. {}%): "
-                    "prepago evita acumulación de intereses.",
+                    "prepago evita intereses y queda exento de recargos CREG 101 120.",
                     days_od,
                     risk_lvl,
                     (prob * 100.0).round(0).cast(pl.Int64),
@@ -70,14 +88,20 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             )
             .otherwise(
                 pl.format(
-                    "Riesgo de pago '{}' (prob. {}%) con {} ciclos con intereses de mora.",
+                    "Riesgo de pago '{}' (prob. {}%) con {} ciclos con intereses de mora; "
+                    "modalidad prepago está exenta de recargos CREG 101 120.",
                     risk_lvl,
                     (prob * 100.0).round(0).cast(pl.Int64),
                     mora_months,
                 )
             )
         )
-        return cond, fit, "riesgo_mora_pago", "Señal: Salud de pago y mora", reason
+        nilm_key = (
+            pl.when(peak_pct >= 24.0)
+            .then(pl.lit("iluminacion_entretenimiento"))
+            .otherwise(pl.lit("refrigeracion_standby"))
+        )
+        return cond, fit, "riesgo_mora_pago", "Señal: Salud de pago y mora", reason, nilm_key
 
     if rule == "solar_baterias_almacenamiento":
         is_prosumer = solar_share > 0.005
@@ -117,12 +141,18 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
                 )
             )
         )
+        nilm_key = (
+            pl.when(is_prosumer)
+            .then(pl.lit("paneles_solares"))
+            .otherwise(pl.lit("iluminacion_entretenimiento"))
+        )
         return (
             cond,
             fit,
             "autogeneracion_almacenamiento",
             "Señal: Excedente solar / pico nocturno",
             reason,
+            nilm_key,
         )
 
     if rule == "solar_techo_viable":
@@ -139,12 +169,19 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             + ((day_pct - 26.0) / 8.0).clip(0.0, 5.0)
         )
         reason = pl.format(
-            "Consumo de {} kWh/mes (>130 kWh subsistencia) con {}% de demanda "
-            "en bloque diurno sin generación solar previa.",
+            "Consumo de {} kWh/mes (>130 kWh subsistencia >1.000 m s. n. m.) con {}% de demanda "
+            "diurna sin generación solar previa (requiere validar tipo de vivienda y cubierta).",
             monthly.round(0).cast(pl.Int64),
             day_pct.round(1),
         )
-        return cond, fit, "demanda_diurna_solar", "Señal: Consumo diurno sobre subsistencia", reason
+        return (
+            cond,
+            fit,
+            "demanda_diurna_solar",
+            "Señal: Consumo diurno sobre subsistencia",
+            reason,
+            pl.lit("paneles_solares"),
+        )
 
     if rule == "solar_comunitaria_vpp":
         cond = (solar_share <= 0.005) & (
@@ -161,27 +198,60 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
         )
         reason = pl.format(
             "Curva punta ({}/100) y consumo de {} kWh/mes permiten capturar "
-            "ahorro solar y flexibilidad sin inversión inicial.",
+            "ahorro solar colectivo (CREG 101 072 de 2025) sin inversión en techo.",
             curva.round(1),
             monthly.round(0).cast(pl.Int64),
         )
-        return cond, fit, "pico_nocturno_y_punta", "Señal: Flexibilidad VPP / pico punta", reason
+        return (
+            cond,
+            fit,
+            "pico_nocturno_y_punta",
+            "Señal: Flexibilidad VPP / pico punta",
+            reason,
+            pl.lit("iluminacion_entretenimiento"),
+        )
 
     if rule == "eficiencia_profunda":
-        cond = (ice < 64.0) | (carga < 66.0) | (curva < 66.0) | (monthly >= 160.0)
+        cond = (ice < 64.0) | (carga < 66.0) | (curva < 66.0) | (monthly >= 160.0) | (spike >= 0.40)
         fit = (
             7.5
             + ((75.0 - ice) / 10.0).clip(0.0, 7.5)
             + pl.when(monthly >= 170.0).then(3.0).otherwise(0.0)
+            + pl.when(spike >= 0.40).then(4.0 * spike).otherwise(0.0)
         )
-        reason = pl.format(
-            "ICE de {}/100 (carga base {}/100, curva punta {}/100) muestra "
-            "alto margen de ahorro con diagnóstico técnico.",
-            ice.round(1),
-            carga.round(1),
-            curva.round(1),
+        reason = (
+            pl.when(spike >= 0.40)
+            .then(
+                pl.format(
+                    "ICE {}/100 con picos breves intensos ({}% señal ducha/térmicos): "
+                    "diagnóstico técnico prioriza hábitos y equipos de alto pico.",
+                    ice.round(1),
+                    (spike * 100.0).round(0).cast(pl.Int64),
+                )
+            )
+            .otherwise(
+                pl.format(
+                    "ICE de {}/100 (carga base {}/100, curva punta {}/100) muestra "
+                    "alto margen de ahorro con diagnóstico técnico.",
+                    ice.round(1),
+                    carga.round(1),
+                    curva.round(1),
+                )
+            )
         )
-        return cond, fit, "eficiencia_integral", "Señal: Brecha de eficiencia (ICE)", reason
+        nilm_key = (
+            pl.when(spike >= 0.40)
+            .then(pl.lit("ducha_picos_cortos"))
+            .otherwise(pl.lit("refrigeracion_standby"))
+        )
+        return (
+            cond,
+            fit,
+            "eficiencia_integral",
+            "Señal: Brecha de eficiencia (ICE)",
+            reason,
+            nilm_key,
+        )
 
     if rule == "epm_a_tu_puerta_tecnico":
         cond = (
@@ -189,6 +259,7 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             | (calidad.is_not_null() & (calidad < 68.0))
             | (outage_h >= 50)
             | (reactive >= 0.30)
+            | (spike >= 0.45)
             | (seg == "carga_base_elevada")
         )
         calidad_fit = (
@@ -200,6 +271,7 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             6.0
             + ((70.0 - carga) / 12.0).clip(0.0, 5.5)
             + calidad_fit
+            + pl.when(spike >= 0.45).then(3.5).otherwise(0.0)
             + pl.when(outage_h >= 150).then(6.0).when(outage_h >= 50).then(3.0).otherwise(0.0)
         )
         reason = (
@@ -212,6 +284,15 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
                     carga.round(1),
                 )
             )
+            .when(spike >= 0.45)
+            .then(
+                pl.format(
+                    "Picos breves ({}% señal ducha/resistivos) y carga base ({}/100): "
+                    "mantenimiento preventivo de equipos térmicos y nevera.",
+                    (spike * 100.0).round(0).cast(pl.Int64),
+                    carga.round(1),
+                )
+            )
             .otherwise(
                 pl.format(
                     "Carga base ({}/100) y firma de electrodomésticos "
@@ -221,7 +302,19 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
                 )
             )
         )
-        return cond, fit, "refrigeracion_carga_base", "Señal: Carga base y red interna", reason
+        nilm_key = (
+            pl.when(spike >= 0.45)
+            .then(pl.lit("ducha_picos_cortos"))
+            .otherwise(pl.lit("refrigeracion_standby"))
+        )
+        return (
+            cond,
+            fit,
+            "refrigeracion_carga_base",
+            "Señal: Carga base y red interna",
+            reason,
+            nilm_key,
+        )
 
     # --- Curated New EPM Business Proposals (Data-Justified) ---
     if rule == "reactiva_penalizada":
@@ -247,7 +340,7 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             .then(
                 pl.format(
                     "Recargos acumulados de ${} COP por energía reactiva en exceso "
-                    "({} kVArh): compensación elimina penalización.",
+                    "({} kVArh, Res. CREG 015): compensación elimina penalización.",
                     reac_cop.round(0).cast(pl.Int64),
                     reac_ex_kwh.round(0).cast(pl.Int64),
                 )
@@ -255,13 +348,20 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             .otherwise(
                 pl.format(
                     "Calidad eléctrica ({}/100, intensidad reactiva {}%) "
-                    "evidencia cargas inductivas penalizables.",
+                    "evidencia cargas inductivas penalizables (Res. CREG 015).",
                     calidad.fill_null(50.0).round(1),
                     (reactive * 100.0).round(0).cast(pl.Int64),
                 )
             )
         )
-        return cond, fit, "lavadora_motores_reactiva", "Señal: Recargo por energía reactiva", reason
+        return (
+            cond,
+            fit,
+            "lavadora_motores_reactiva",
+            "Señal: Recargo por energía reactiva",
+            reason,
+            pl.lit("lavadora_motores_reactiva"),
+        )
 
     if rule == "escudo_tarifario_preventivo":
         # Strictly preventive: target early/medium risk homes without severe open arrears
@@ -269,30 +369,56 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             (risk_lvl == "medio")
             | ((prob >= 0.28) & (prob < 0.65))
             | ((mora_months >= 2) & (risk_lvl != "alto"))
+            | (creg_band == "recargo_gt_110")
         )
         fit = (
             4.5
             + (prob * 7.0)
             + pl.when(risk_lvl == "medio").then(3.5).otherwise(1.5)
             + pl.when(mora_months >= 3).then(2.5).otherwise(0.0)
+            + pl.when(creg_band == "recargo_gt_110").then(3.0).otherwise(0.0)
         )
         reason = pl.format(
             "Riesgo tarifario '{}' (prob. mora {}%): alertas semanales "
-            "previenen atrasos recurrentes sin cambiar modalidad.",
+            "previenen atrasos recurrentes y vigilan meta CREG 101 120 sin cambiar modalidad.",
             risk_lvl,
             (prob * 100.0).round(0).cast(pl.Int64),
         )
-        return cond, fit, "exposicion_tarifaria", "Señal: Alerta preventiva tarifaria", reason
+        nilm_key = (
+            pl.when(peak_pct >= 24.0)
+            .then(pl.lit("iluminacion_entretenimiento"))
+            .otherwise(pl.lit("refrigeracion_standby"))
+        )
+        return (
+            cond,
+            fit,
+            "exposicion_tarifaria",
+            "Señal: Alerta preventiva tarifaria",
+            reason,
+            nilm_key,
+        )
 
     # --- Backward-Compatible Legacy Rules ---
     if rule == "pico_nocturno_high":
         cond = (curva < 68.0) | (seg == "pico_nocturno") | (spike >= 0.45)
         fit = ((70.0 - curva) / 10.0).clip(0.0, 7.0)
         reason = pl.format(
-            "Curva en punta ({}/100) muestra margen alto de desplazamiento nocturno.",
+            "Curva en punta ({}/100) muestra margen alto de desplazamiento horario.",
             curva.round(1),
         )
-        return cond, fit, "pico_nocturno_y_punta", "Señal: Pico nocturno (18:00–21:00)", reason
+        nilm_key = (
+            pl.when(spike >= 0.45)
+            .then(pl.lit("ducha_picos_cortos"))
+            .otherwise(pl.lit("iluminacion_entretenimiento"))
+        )
+        return (
+            cond,
+            fit,
+            "pico_nocturno_y_punta",
+            "Señal: Pico en franja de máxima demanda",
+            reason,
+            nilm_key,
+        )
 
     if rule == "carga_base_high":
         cond = (carga < 68.0) | (seg == "carga_base_elevada")
@@ -307,6 +433,7 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             "refrigeracion_carga_base",
             "Señal: Refrigeración y carga base 24h",
             reason,
+            pl.lit("refrigeracion_standby"),
         )
 
     if rule == "calidad_electrica_low":
@@ -327,7 +454,14 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
                 )
             )
         )
-        return cond, fit, "lavadora_motores_reactiva", "Señal: Cargas motoras y reactiva", reason
+        return (
+            cond,
+            fit,
+            "lavadora_motores_reactiva",
+            "Señal: Cargas motoras y reactiva",
+            reason,
+            pl.lit("lavadora_motores_reactiva"),
+        )
 
     if rule == "tariff_risk_elevated":
         cond = risk_lvl.is_in(["medio", "alto"]) | (prob >= 0.35)
@@ -336,9 +470,16 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr]:
             "Salud de pago en riesgo '{}' amerita acompañamiento preventivo sin costo.",
             risk_lvl,
         )
-        return cond, fit, "exposicion_tarifaria", "Señal: Riesgo de alza tarifaria", reason
+        return (
+            cond,
+            fit,
+            "exposicion_tarifaria",
+            "Señal: Riesgo de alza tarifaria",
+            reason,
+            pl.lit("refrigeracion_standby"),
+        )
 
-    return pl.lit(False), pl.lit(0.0), "", "", pl.lit("")
+    return pl.lit(False), pl.lit(0.0), "", "", pl.lit(""), pl.lit("refrigeracion_standby")
 
 
 def _empty_recommendations_df() -> pl.DataFrame:
@@ -358,6 +499,7 @@ def _empty_recommendations_df() -> pl.DataFrame:
             "rule_reason": pl.String,
             "trigger_signal": pl.String,
             "trigger_signal_label": pl.String,
+            "linked_nilm_signal_key": pl.String,
             "projected_ice_delta": pl.Float64,
         }
     )
@@ -376,6 +518,7 @@ def build_portfolio_csv_text(recs_df: pl.DataFrame) -> str:
                 "categoria": pl.String,
                 "justificacion_senales": pl.String,
                 "senal_principal": pl.String,
+                "senal_nilm_capa2": pl.String,
                 "ahorro_kwh_mes": pl.Float64,
                 "ahorro_cop_mes": pl.Float64,
                 "reduccion_pico_kw": pl.Float64,
@@ -391,6 +534,12 @@ def build_portfolio_csv_text(recs_df: pl.DataFrame) -> str:
         )
     if "is_official_epm" not in working.columns:
         working = working.with_columns(pl.lit(True).alias("is_official_epm"))
+    if "trigger_signal_label" not in working.columns:
+        working = working.with_columns(pl.lit("").alias("trigger_signal_label"))
+    if "linked_nilm_signal_key" not in working.columns:
+        working = working.with_columns(pl.lit("").alias("linked_nilm_signal_key"))
+    if "projected_ice_delta" not in working.columns:
+        working = working.with_columns(pl.lit(0.0).alias("projected_ice_delta"))
 
     export_df = working.select(
         pl.col("household_id"),
@@ -404,6 +553,7 @@ def build_portfolio_csv_text(recs_df: pl.DataFrame) -> str:
         pl.col("category").alias("categoria"),
         pl.col("rule_reason").alias("justificacion_senales"),
         pl.col("trigger_signal_label").alias("senal_principal"),
+        pl.col("linked_nilm_signal_key").alias("senal_nilm_capa2"),
         pl.col("saving_kwh_month").round(2).alias("ahorro_kwh_mes"),
         pl.col("saving_cop_month").round(2).alias("ahorro_cop_mes"),
         pl.col("peak_reduction_kw").round(4).alias("reduccion_pico_kw"),
@@ -444,6 +594,9 @@ def generate_recommendations(
         ("solar_export_kwh", 0.0),
         ("voltage_outage_hours", 0),
         ("current_bill_cop", None),
+        ("active_unit_cop", None),
+        ("effective_tariff_cop_per_kwh", None),
+        ("creg_band", "neutral_90_110"),
         ("peak_kw", None),
     ):
         if opt_col not in suff.columns:
@@ -475,13 +628,26 @@ def generate_recommendations(
         "reactive_ex_kwh",
         "solar_export_share",
         "solar_export_kwh",
+        "creg_band",
         pl.col("voltage_outage_hours").fill_null(0).cast(pl.Int64),
         pl.when(pl.col("peak_kw").is_not_null() & (pl.col("peak_kw") > 0.0))
         .then(pl.col("peak_kw"))
         .otherwise((pl.col("monthly_kwh") / 720.0) * 1.45)
         .alias("_eff_peak_kw"),
-        # Subsidy-aware effective tariff (avoids overstating COP savings in subsidized strata)
-        pl.when(pl.col("current_bill_cop").is_not_null() & (pl.col("current_bill_cop") > 0.0))
+        # Subsidy-aware effective tariff prioritizing active_unit_cop from facturas.csv
+        pl.when(
+            pl.col("effective_tariff_cop_per_kwh").is_not_null()
+            & (pl.col("effective_tariff_cop_per_kwh") >= MIN_EFFECTIVE_TARIFF_COP)
+            & (pl.col("effective_tariff_cop_per_kwh") <= MAX_EFFECTIVE_TARIFF_COP)
+        )
+        .then(pl.col("effective_tariff_cop_per_kwh"))
+        .when(
+            pl.col("active_unit_cop").is_not_null()
+            & (pl.col("active_unit_cop") >= MIN_EFFECTIVE_TARIFF_COP)
+            & (pl.col("active_unit_cop") <= MAX_EFFECTIVE_TARIFF_COP)
+        )
+        .then(pl.col("active_unit_cop"))
+        .when(pl.col("current_bill_cop").is_not_null() & (pl.col("current_bill_cop") > 0.0))
         .then(
             (pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(
                 MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
@@ -521,15 +687,17 @@ def generate_recommendations(
     sig_key_expr = pl.lit("uso_general_punta")
     sig_lbl_expr = pl.lit("Señal: Consumo en ventana punta")
     reason_expr = pl.lit("Acción preventiva de respaldo para suavizar el consumo en ventana punta.")
+    nilm_key_expr = pl.lit("iluminacion_entretenimiento")
 
     for rule_name in ALL_RULE_NAMES:
-        cond, fit_bonus, sk, sl, r_expr = _offer_match_expr(rule_name)
+        cond, fit_bonus, sk, sl, r_expr, nk_expr = _offer_match_expr(rule_name)
         is_rule = pl.col("eligibility_rule") == rule_name
         match_expr = pl.when(is_rule).then(cond).otherwise(match_expr)
         fit_expr = pl.when(is_rule & cond).then(fit_bonus).otherwise(fit_expr)
         sig_key_expr = pl.when(is_rule & cond).then(pl.lit(sk)).otherwise(sig_key_expr)
         sig_lbl_expr = pl.when(is_rule & cond).then(pl.lit(sl)).otherwise(sig_lbl_expr)
         reason_expr = pl.when(is_rule & cond).then(r_expr).otherwise(reason_expr)
+        nilm_key_expr = pl.when(is_rule & cond).then(nk_expr).otherwise(nilm_key_expr)
 
     evaluated = (
         crossed.with_columns(
@@ -538,6 +706,7 @@ def generate_recommendations(
             sig_key_expr.alias("trigger_signal"),
             sig_lbl_expr.alias("trigger_signal_label"),
             reason_expr.alias("rule_reason"),
+            nilm_key_expr.alias("linked_nilm_signal_key"),
         )
         .with_columns(
             pl.when(pl.col("_matched")).then(1.0).otherwise(0.85).alias("_scale_m"),
@@ -647,6 +816,7 @@ def generate_recommendations(
             "rule_reason",
             "trigger_signal",
             "trigger_signal_label",
+            "linked_nilm_signal_key",
             (pl.col("_raw_ice_delta") * pl.col("_overlap_factor"))
             .round(1)
             .alias("projected_ice_delta"),

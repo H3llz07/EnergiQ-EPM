@@ -15,9 +15,20 @@ from sklearn.preprocessing import StandardScaler
 from energiq.features.ami_features import compute_ami_features_until, normalize_cycle_date_expr
 
 DEFAULT_TARIFF_COP_PER_KWH = 770.0
+MIN_EFFECTIVE_TARIFF_COP = 250.0
+MAX_EFFECTIVE_TARIFF_COP = 1500.0
 MORA_DAYS_THRESHOLD = 5
 HIGH_RISK_THRESHOLD_PROB = 0.55
 HIGH_RISK_THRESHOLD_SCORE = 55.0
+
+TARGET_DEFINITION_ES = (
+    "days_overdue > 5 sobre facturas maduras (Pagada tardía o Pendiente vencida al corte ref_date) "
+    "+ piso operativo de mora abierta (dias_mora.csv)."
+)
+CANCELADA_POLICY_ES = (
+    "Regla híbrida: excluye Cancelada sin fecha de pago (anuladas/reexpedidas) y duplicadas con "
+    "factura hermana en el mismo mes; conserva Cancelada pagadas sin reemplazo."
+)
 
 MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
     {
@@ -30,31 +41,47 @@ MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
     }
 )
 
-FEATURE_LABELS_ES: dict[str, str] = {
-    "_prior_overdue_norm": "Historial de atraso en periodo previo",
-    "peak_share": "Consumo concentrado en ventana punta (18:00–21:00)",
-    "volatility_cv": "Alta variabilidad diaria entre jornadas",
-    "anomaly_rate": "Picos anómalos frecuentes frente a su patrón",
-    "night_base_ratio": "Carga base nocturna sostenida",
-    "load_factor": "Uniformidad del perfil horario",
-    "_bill_ratio": "Peso elevado de la factura frente al grupo",
-    "_subsidy_share": "Sensibilidad a cambios de subsidio/tarifa",
-    "_bill_trend": "Crecimiento reciente en el valor facturado",
-    "_notifications_norm": "Frecuencia de notificaciones de consumo/alerta",
-}
 
-PROTECTIVE_LABELS_ES: dict[str, str] = {
-    "_prior_overdue_norm": "Historial de pagos al día sin atrasos recientes",
-    "peak_share": "Bajo peso de consumo en ventana punta (18:00–21:00)",
-    "volatility_cv": "Estabilidad diaria consistente entre jornadas",
-    "anomaly_rate": "Baja tasa de picos anómalos horarios",
-    "night_base_ratio": "Carga base nocturna contenida",
-    "load_factor": "Alta uniformidad del perfil horario",
-    "_bill_ratio": "Factura moderada frente al promedio del grupo",
-    "_subsidy_share": "Baja dependencia relativa de subsidio tarifario",
-    "_bill_trend": "Facturación reciente estable o a la baja",
-    "_notifications_norm": "Sin acumulación de alertas de mora",
-}
+def _format_peak_window(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> str:
+    if not peak_hours:
+        return "18:00–21:00"
+    return f"{min(peak_hours):02d}:00–{max(peak_hours) + 1:02d}:00"
+
+
+def _feature_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> dict[str, str]:
+    win = _format_peak_window(peak_hours)
+    return {
+        "_prior_overdue_norm": "Historial de atraso en periodo previo",
+        "peak_share": f"Consumo concentrado en ventana punta SIN ({win})",
+        "volatility_cv": "Alta variabilidad diaria entre jornadas",
+        "anomaly_rate": "Picos anómalos frecuentes frente a su patrón",
+        "night_base_ratio": "Carga base nocturna sostenida",
+        "load_factor": "Uniformidad del perfil horario",
+        "_bill_ratio": "Peso elevado de la factura frente al grupo",
+        "_subsidy_share": "Sensibilidad a cambios de subsidio/tarifa",
+        "_bill_trend": "Crecimiento reciente en el valor facturado",
+        "_notifications_norm": "Frecuencia de notificaciones de consumo/alerta",
+    }
+
+
+def _protective_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> dict[str, str]:
+    win = _format_peak_window(peak_hours)
+    return {
+        "_prior_overdue_norm": "Historial de pagos al día sin atrasos recientes",
+        "peak_share": f"Bajo peso de consumo en ventana punta SIN ({win})",
+        "volatility_cv": "Estabilidad diaria consistente entre jornadas",
+        "anomaly_rate": "Baja tasa de picos anómalos horarios",
+        "night_base_ratio": "Carga base nocturna contenida",
+        "load_factor": "Alta uniformidad del perfil horario",
+        "_bill_ratio": "Factura moderada frente al promedio del grupo",
+        "_subsidy_share": "Baja dependencia relativa de subsidio tarifario",
+        "_bill_trend": "Facturación reciente estable o a la baja",
+        "_notifications_norm": "Sin acumulación de alertas de mora",
+    }
+
+
+FEATURE_LABELS_ES: dict[str, str] = _feature_labels_es()
+PROTECTIVE_LABELS_ES: dict[str, str] = _protective_labels_es()
 
 
 @dataclass(frozen=True)
@@ -332,6 +359,16 @@ def _aggregate_billing_leak_safe(
             if "mora_interest_cop" in billing_df.columns
             else pl.lit(0.0, dtype=pl.Float64)
         ).alias("_mora_interest_cop"),
+        (
+            pl.col("active_unit_cop").cast(pl.Float64)
+            if "active_unit_cop" in billing_df.columns
+            else pl.lit(None, dtype=pl.Float64)
+        ).alias("_raw_active_unit_cop"),
+        (
+            pl.col("billed_kwh").cast(pl.Float64)
+            if "billed_kwh" in billing_df.columns
+            else pl.lit(None, dtype=pl.Float64)
+        ).alias("_raw_billed_kwh"),
     ).sort(["household_id", "billing_period"])
 
     all_hist = sorted_all.group_by("household_id").agg(
@@ -339,6 +376,17 @@ def _aggregate_billing_leak_safe(
         pl.col("subsidy_cop").last().alias("_latest_any_subsidy_cop"),
         pl.col("_reactive_surcharge_cop").sum().round(2).alias("reactive_surcharge_total_cop"),
         (pl.col("_mora_interest_cop") > 0.0).sum().cast(pl.Int64).alias("mora_interest_months"),
+        pl.col("_raw_active_unit_cop")
+        .filter(
+            pl.col("_raw_active_unit_cop").is_not_null() & (pl.col("_raw_active_unit_cop") > 0.0)
+        )
+        .tail(3)
+        .median()
+        .alias("active_unit_cop"),
+        pl.col("_raw_billed_kwh")
+        .filter(pl.col("_raw_billed_kwh").is_not_null() & (pl.col("_raw_billed_kwh") > 0.0))
+        .last()
+        .alias("billed_kwh"),
     )
 
     if "is_matured" in sorted_all.columns:
@@ -454,6 +502,8 @@ def _aggregate_billing_leak_safe(
             "_prior_overdue_norm",
             "reactive_surcharge_total_cop",
             "mora_interest_months",
+            "active_unit_cop",
+            "billed_kwh",
         ),
         on="household_id",
         how="left",
@@ -579,9 +629,12 @@ def _build_signed_attributions(
     X_live: np.ndarray,
     model_artifact: dict[str, Any],
     open_arrears_boost: np.ndarray,
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
 ) -> list[str]:
     """Compute signed per-household local attributions from the winning ensemble."""
     n_rows, n_feats = X_live.shape
+    feat_labels = _feature_labels_es(peak_hours)
+    prot_labels = _protective_labels_es(peak_hours)
     model_family = str(model_artifact.get("model_family") or "monotonic_logistic")
     contribs = np.zeros((n_rows, n_feats), dtype=np.float64)
 
@@ -630,9 +683,9 @@ def _build_signed_attributions(
             fname = feature_names[j]
             direction = "increases_risk" if val > 0 else "reduces_risk"
             label = (
-                FEATURE_LABELS_ES.get(fname, fname)
+                feat_labels.get(fname, fname)
                 if val > 0
-                else PROTECTIVE_LABELS_ES.get(fname, FEATURE_LABELS_ES.get(fname, fname))
+                else prot_labels.get(fname, feat_labels.get(fname, fname))
             )
             entries.append(
                 {
@@ -651,9 +704,9 @@ def _build_signed_attributions(
             val0 = float(row_c[j0])
             direction0 = "increases_risk" if val0 >= 0 else "reduces_risk"
             label0 = (
-                FEATURE_LABELS_ES.get(fname, fname)
+                feat_labels.get(fname, fname)
                 if val0 >= 0
-                else PROTECTIVE_LABELS_ES.get(fname, FEATURE_LABELS_ES.get(fname, fname))
+                else prot_labels.get(fname, feat_labels.get(fname, fname))
             )
             entries.append(
                 {
@@ -713,11 +766,35 @@ def evaluate_supervised_tariff_risk(
             pl.lit(0.0).alias("_prior_overdue_norm"),
             pl.lit(0.0).alias("reactive_surcharge_total_cop"),
             pl.lit(0).cast(pl.Int64).alias("mora_interest_months"),
+            pl.lit(None, dtype=pl.Float64).alias("active_unit_cop"),
+            pl.lit(None, dtype=pl.Float64).alias("billed_kwh"),
         )
     else:
         bill_agg, panel_df, model_mode = _aggregate_billing_leak_safe(
             billing_df, base_ids, tariff_cop_per_kwh
         )
+
+    bill_agg = bill_agg.with_columns(
+        pl.when(
+            pl.col("active_unit_cop").is_not_null()
+            & (pl.col("active_unit_cop") >= MIN_EFFECTIVE_TARIFF_COP)
+            & (pl.col("active_unit_cop") <= MAX_EFFECTIVE_TARIFF_COP)
+        )
+        .then(pl.col("active_unit_cop"))
+        .when(
+            pl.col("current_bill_cop").is_not_null()
+            & (pl.col("current_bill_cop") > 0.0)
+            & (pl.col("monthly_kwh") > 0.0)
+        )
+        .then(
+            (pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(
+                MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
+            )
+        )
+        .otherwise(float(tariff_cop_per_kwh))
+        .round(3)
+        .alias("effective_tariff_cop_per_kwh")
+    )
 
     # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) strictly for live exposure
     if open_arrears_df is not None and not open_arrears_df.is_empty():
@@ -795,6 +872,9 @@ def evaluate_supervised_tariff_risk(
         "brier_score": None,
         "top_features": [],
         "model_benchmark": [],
+        "target_definition": TARGET_DEFINITION_ES,
+        "cancelada_policy": CANCELADA_POLICY_ES,
+        "mora_cop_at_risk": 0.0,
     }
     model_artifact: dict[str, Any] = {
         "supervised_model_used": False,
@@ -806,6 +886,8 @@ def evaluate_supervised_tariff_risk(
         "hgb_folds": [],
         "model_benchmark": [],
         "feature_medians": {},
+        "target_definition": TARGET_DEFINITION_ES,
+        "cancelada_policy": CANCELADA_POLICY_ES,
     }
 
     prob_df: pl.DataFrame | None = None
@@ -856,7 +938,17 @@ def evaluate_supervised_tariff_risk(
             oof_hgb = np.zeros(train_df.height, dtype=np.float64)
             lr_folds: list[dict[str, Any]] = []
             hgb_folds: list[dict[str, Any]] = []
-            hgb_val_splits: list[tuple[np.ndarray, dict[str, Any]]] = []
+            hgb_val_splits: list[tuple[np.ndarray, dict[str, Any], np.ndarray]] = []
+            bill_ratio_idx = (
+                candidate_features.index("_bill_ratio")
+                if "_bill_ratio" in candidate_features
+                else None
+            )
+            raw_bill_vec = (
+                train_df["_model_bill"].fill_null(0.0).to_numpy().astype(np.float64)
+                if "_model_bill" in train_df.columns
+                else train_df["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64)
+            )
 
             for train_idx, val_idx in splits:
                 y_tr = y[train_idx]
@@ -867,21 +959,33 @@ def evaluate_supervised_tariff_risk(
                     oof_hgb[val_idx] = fallback_p
                     continue
 
-                lr_fold = _fit_monotonic_logistic(X[train_idx], y_tr, mono_flags, reg_c=0.5)
+                X_tr_fold = X[train_idx].copy()
+                X_val_fold = X[val_idx].copy()
+                if bill_ratio_idx is not None and len(train_idx) > 0:
+                    fold_bill_p90 = float(np.quantile(raw_bill_vec[train_idx], 0.90))
+                    fold_bill_scale = max(fold_bill_p90, 100_000.0)
+                    X_tr_fold[:, bill_ratio_idx] = np.clip(
+                        raw_bill_vec[train_idx] / fold_bill_scale, 0.0, 2.0
+                    )
+                    X_val_fold[:, bill_ratio_idx] = np.clip(
+                        raw_bill_vec[val_idx] / fold_bill_scale, 0.0, 2.0
+                    )
+
+                lr_fold = _fit_monotonic_logistic(X_tr_fold, y_tr, mono_flags, reg_c=0.5)
                 lr_folds.append(lr_fold)
                 oof_lr[val_idx] = predict_calibrated_probability(
                     {"model_family": "monotonic_logistic", "fold_calibrators": [lr_fold]},
-                    X[val_idx],
+                    X_val_fold,
                 )
 
                 _, hgb_fold = _fit_monotonic_hgb(
-                    X[train_idx], y_tr, mono_flags, groups=groups[train_idx]
+                    X_tr_fold, y_tr, mono_flags, groups=groups[train_idx]
                 )
                 hgb_folds.append(hgb_fold)
-                hgb_val_splits.append((val_idx, hgb_fold))
+                hgb_val_splits.append((val_idx, hgb_fold, X_val_fold))
                 oof_hgb[val_idx] = predict_calibrated_probability(
                     {"model_family": "monotonic_hgb", "hgb_folds": [hgb_fold]},
-                    X[val_idx],
+                    X_val_fold,
                 )
 
             if not lr_folds:
@@ -934,6 +1038,8 @@ def evaluate_supervised_tariff_risk(
                 "fold_calibrators": lr_folds if winner_family == "monotonic_logistic" else [],
                 "hgb_folds": hgb_folds if winner_family == "monotonic_hgb" else [],
                 "model_benchmark": model_benchmark,
+                "target_definition": TARGET_DEFINITION_ES,
+                "cancelada_policy": CANCELADA_POLICY_ES,
             }
 
             # Global feature importance from winning family (abs coef or OOF permutation drop)
@@ -951,17 +1057,19 @@ def evaluate_supervised_tariff_risk(
                 rng = np.random.default_rng(42)
                 importances: list[float] = []
                 for j in range(len(candidate_features)):
-                    X_perm = X.copy()
-                    X_perm[:, j] = rng.permutation(X_perm[:, j])
                     if hgb_val_splits:
                         oof_perm = oof_hgb.copy()
-                        for val_idx, hgb_fold in hgb_val_splits:
+                        for val_idx, hgb_fold, X_val_fold in hgb_val_splits:
+                            X_val_perm = X_val_fold.copy()
+                            X_val_perm[:, j] = rng.permutation(X_val_perm[:, j])
                             oof_perm[val_idx] = predict_calibrated_probability(
                                 {"model_family": "monotonic_hgb", "hgb_folds": [hgb_fold]},
-                                X_perm[val_idx],
+                                X_val_perm,
                             )
                         p_perm = np.clip(oof_perm, 0.01, 0.99)
                     else:
+                        X_perm = X.copy()
+                        X_perm[:, j] = rng.permutation(X_perm[:, j])
                         p_perm = predict_calibrated_probability(model_artifact, X_perm)
                     importances.append(max(0.0, float(brier_score_loss(y, p_perm)) - base_brier))
                 ranked_global = sorted(
@@ -970,6 +1078,7 @@ def evaluate_supervised_tariff_risk(
                     reverse=True,
                 )
 
+            feat_labels = _feature_labels_es(peak_hours)
             model_metrics = {
                 "supervised_model_used": True,
                 "model_name": winner_metrics["model_name"],
@@ -982,12 +1091,15 @@ def evaluate_supervised_tariff_risk(
                 "top_features": [
                     {
                         "feature": f,
-                        "label": FEATURE_LABELS_ES.get(f, f),
+                        "label": feat_labels.get(f, f),
                         "importance": round(float(w), 4),
                     }
                     for f, w in ranked_global[:4]
                 ],
                 "model_benchmark": model_benchmark,
+                "target_definition": TARGET_DEFINITION_ES,
+                "cancelada_policy": CANCELADA_POLICY_ES,
+                "mora_cop_at_risk": 0.0,
             }
 
             # Score live household snapshot with active open arrears consistency
@@ -1022,6 +1134,7 @@ def evaluate_supervised_tariff_risk(
                 X_live=X_live,
                 model_artifact=model_artifact,
                 open_arrears_boost=open_arrears_boost,
+                peak_hours=peak_hours,
             )
 
             prob_df = pl.DataFrame(
@@ -1063,92 +1176,104 @@ def evaluate_supervised_tariff_risk(
         ensure_ascii=False,
     )
 
-    scores = (
-        enriched.with_columns(
-            pl.when(pl.col("coverage_status") != "sufficient")
-            .then(0.0)
-            .when(pl.col("_oof_prob").is_not_null())
-            .then(pl.col("_oof_prob"))
-            .otherwise((pl.col("_tariff_vulnerability") / 100.0).clip(0.01, 0.99))
-            .round(4)
-            .alias("delinquency_probability"),
-            pl.when(pl.col("coverage_status") != "sufficient")
-            .then(0.0)
-            .when(pl.col("_oof_prob").is_not_null())
-            .then(
-                (pl.col("_oof_prob") * 70.0 + pl.col("_tariff_vulnerability") * 0.30).clip(
-                    0.0, 100.0
+    scores = enriched.with_columns(
+        pl.when(pl.col("coverage_status") != "sufficient")
+        .then(0.0)
+        .when(pl.col("_oof_prob").is_not_null())
+        .then(pl.col("_oof_prob"))
+        .otherwise((pl.col("_tariff_vulnerability") / 100.0).clip(0.01, 0.99))
+        .round(4)
+        .alias("delinquency_probability"),
+        pl.when(pl.col("coverage_status") != "sufficient")
+        .then(0.0)
+        .when(pl.col("_oof_prob").is_not_null())
+        .then(
+            (pl.col("_oof_prob") * 70.0 + pl.col("_tariff_vulnerability") * 0.30).clip(0.0, 100.0)
+        )
+        .otherwise(pl.col("_tariff_vulnerability"))
+        .round(2)
+        .alias("tariff_risk_score"),
+    ).with_columns(
+        pl.when(pl.col("tariff_risk_score") >= HIGH_RISK_THRESHOLD_SCORE)
+        .then(pl.lit("alto"))
+        .when(pl.col("tariff_risk_score") >= 28.0)
+        .then(pl.lit("medio"))
+        .otherwise(pl.lit("bajo"))
+        .alias("tariff_risk_level"),
+        pl.when(pl.col("coverage_status") != "sufficient")
+        .then(pl.lit(insuff_drivers))
+        .when(pl.col("_ml_drivers_json").is_not_null())
+        .then(pl.col("_ml_drivers_json"))
+        .when(pl.col("days_overdue") > 0)
+        .then(
+            pl.lit(
+                json.dumps(
+                    [
+                        {
+                            "feature": "_prior_overdue_norm",
+                            "label": "Registro de días en mora en facturación",
+                            "contribution": 0.25,
+                            "direction": "increases_risk",
+                        }
+                    ],
+                    ensure_ascii=False,
                 )
             )
-            .otherwise(pl.col("_tariff_vulnerability"))
-            .round(2)
-            .alias("tariff_risk_score"),
         )
-        .with_columns(
-            pl.when(pl.col("tariff_risk_score") >= HIGH_RISK_THRESHOLD_SCORE)
-            .then(pl.lit("alto"))
-            .when(pl.col("tariff_risk_score") >= 28.0)
-            .then(pl.lit("medio"))
-            .otherwise(pl.lit("bajo"))
-            .alias("tariff_risk_level"),
-            pl.when(pl.col("coverage_status") != "sufficient")
-            .then(pl.lit(insuff_drivers))
-            .when(pl.col("_ml_drivers_json").is_not_null())
-            .then(pl.col("_ml_drivers_json"))
-            .when(pl.col("days_overdue") > 0)
-            .then(
-                pl.lit(
-                    json.dumps(
-                        [
-                            {
-                                "feature": "_prior_overdue_norm",
-                                "label": "Registro de días en mora en facturación",
-                                "contribution": 0.25,
-                                "direction": "increases_risk",
-                            }
-                        ],
-                        ensure_ascii=False,
-                    )
+        .when(pl.col("subsidy_share") >= 0.20)
+        .then(
+            pl.lit(
+                json.dumps(
+                    [
+                        {
+                            "feature": "_subsidy_share",
+                            "label": "Alta sensibilidad ante ajustes de subsidio o tarifa",
+                            "contribution": 0.15,
+                            "direction": "increases_risk",
+                        }
+                    ],
+                    ensure_ascii=False,
                 )
             )
-            .when(pl.col("subsidy_share") >= 0.20)
-            .then(
-                pl.lit(
-                    json.dumps(
-                        [
-                            {
-                                "feature": "_subsidy_share",
-                                "label": "Alta sensibilidad ante ajustes de subsidio o tarifa",
-                                "contribution": 0.15,
-                                "direction": "increases_risk",
-                            }
-                        ],
-                        ensure_ascii=False,
-                    )
-                )
-            )
-            .otherwise(pl.lit(fallback_drivers))
-            .alias("risk_drivers_json"),
         )
-        .select(
-            "household_id",
-            pl.col("current_bill_cop").round(2),
-            "days_overdue",
-            "open_arrears_count",
-            "open_arrears_max_days",
-            pl.col("subsidy_share").round(4),
-            pl.col("_bill_trend").fill_null(0.0).round(4).alias("bill_trend"),
-            pl.col("_notifications_norm").fill_null(0.0).round(4).alias("notifications_norm"),
-            pl.col("reactive_surcharge_total_cop").round(2),
-            "mora_interest_months",
-            "tariff_risk_score",
-            "tariff_risk_level",
-            "projected_bill_increase_cop",
-            "delinquency_probability",
-            "risk_drivers_json",
-        )
-        .sort("household_id")
+        .otherwise(pl.lit(fallback_drivers))
+        .alias("risk_drivers_json"),
     )
+
+    mora_cop_at_risk = round(
+        float(
+            scores.filter(
+                (pl.col("coverage_status") == "sufficient")
+                & (pl.col("tariff_risk_level") == "alto")
+            )
+            .select((pl.col("current_bill_cop") + pl.col("projected_bill_increase_cop")).sum())
+            .item()
+            or 0.0
+        ),
+        2,
+    )
+    model_metrics["mora_cop_at_risk"] = mora_cop_at_risk
+
+    scores = scores.select(
+        "household_id",
+        pl.col("current_bill_cop").round(2),
+        "days_overdue",
+        "open_arrears_count",
+        "open_arrears_max_days",
+        pl.col("subsidy_share").round(4),
+        pl.col("_bill_trend").fill_null(0.0).round(4).alias("bill_trend"),
+        pl.col("_notifications_norm").fill_null(0.0).round(4).alias("notifications_norm"),
+        pl.col("reactive_surcharge_total_cop").round(2),
+        "mora_interest_months",
+        pl.col("active_unit_cop").round(3),
+        pl.col("billed_kwh").round(3),
+        pl.col("effective_tariff_cop_per_kwh").round(3),
+        "tariff_risk_score",
+        "tariff_risk_level",
+        "projected_bill_increase_cop",
+        "delinquency_probability",
+        "risk_drivers_json",
+    ).sort("household_id")
 
     return TariffRiskResult(
         scores=scores,

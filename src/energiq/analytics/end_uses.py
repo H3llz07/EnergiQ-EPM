@@ -16,6 +16,7 @@ DEFAULT_TARIFF_COP = 770.0
 def _build_layer2_json(
     is_sufficient: bool,
     total_24: float,
+    monthly_kwh: float,
     bill_cop: float,
     c_base: float,
     c_day: float,
@@ -34,6 +35,8 @@ def _build_layer2_json(
                 "label": cat.label,
                 "min_pct": 0,
                 "max_pct": 0,
+                "estimated_kwh_min": 0.0,
+                "estimated_kwh_max": 0.0,
                 "estimated_cop_min": 0,
                 "estimated_cop_max": 0,
                 "signal_status": "sin_cobertura",
@@ -98,6 +101,8 @@ def _build_layer2_json(
         else:
             low_n, high_n = 0, 0
 
+        kwh_min = round(monthly_kwh * (low_n / 100.0), 2) if monthly_kwh > 0 else 0.0
+        kwh_max = round(monthly_kwh * (high_n / 100.0), 2) if monthly_kwh > 0 else 0.0
         cop_min = int(round(bill_cop * (low_n / 100.0), -2)) if bill_cop > 0 else 0
         cop_max = int(round(bill_cop * (high_n / 100.0), -2)) if bill_cop > 0 else 0
         layer2.append(
@@ -106,6 +111,8 @@ def _build_layer2_json(
                 "label": item["label"],
                 "min_pct": low_n,
                 "max_pct": high_n,
+                "estimated_kwh_min": max(0.0, kwh_min),
+                "estimated_kwh_max": max(0.0, kwh_max),
                 "estimated_cop_min": max(0, cop_min),
                 "estimated_cop_max": max(0, cop_max),
                 "signal_status": item["status"],
@@ -136,6 +143,8 @@ def estimate_end_uses_two_layers(
         for c in (
             "monthly_kwh",
             "current_bill_cop",
+            "active_unit_cop",
+            "effective_tariff_cop_per_kwh",
             "solar_export_share",
             "short_spike_intensity",
             "reactive_intensity",
@@ -228,7 +237,13 @@ def estimate_end_uses_two_layers(
         .join(recon_profiles, on="household_id", how="left")
     )
 
-    for col in ("monthly_kwh", "current_bill_cop", "solar_export_share"):
+    for col in (
+        "monthly_kwh",
+        "current_bill_cop",
+        "active_unit_cop",
+        "effective_tariff_cop_per_kwh",
+        "solar_export_share",
+    ):
         if col not in base.columns:
             base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias(col))
     for col in ("short_spike_intensity", "reactive_intensity"):
@@ -337,6 +352,60 @@ def estimate_end_uses_two_layers(
             .otherwise(pl.col("coherence_score").fill_null(0.0))
             .alias("coherence_score"),
         )
+        .with_columns(
+            pl.when(
+                pl.col("effective_tariff_cop_per_kwh").is_not_null()
+                & (pl.col("effective_tariff_cop_per_kwh") >= 250.0)
+                & (pl.col("effective_tariff_cop_per_kwh") <= 1500.0)
+            )
+            .then(pl.col("effective_tariff_cop_per_kwh"))
+            .when(
+                pl.col("active_unit_cop").is_not_null()
+                & (pl.col("active_unit_cop") >= 250.0)
+                & (pl.col("active_unit_cop") <= 1500.0)
+            )
+            .then(pl.col("active_unit_cop"))
+            .when(
+                pl.col("current_bill_cop").is_not_null()
+                & (pl.col("current_bill_cop") > 0.0)
+                & (pl.col("monthly_kwh").fill_null(0.0) > 0.0)
+            )
+            .then((pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(250.0, 1500.0))
+            .otherwise(float(tariff_cop_per_kwh))
+            .alias("_eff_tariff")
+        )
+        .with_columns(
+            (pl.col("monthly_kwh").fill_null(0.0) * pl.col("carga_base_pct") / 100.0)
+            .round(2)
+            .alias("carga_base_kwh_month"),
+            (pl.col("monthly_kwh").fill_null(0.0) * pl.col("bloque_diurno_pct") / 100.0)
+            .round(2)
+            .alias("bloque_diurno_kwh_month"),
+            (pl.col("monthly_kwh").fill_null(0.0) * pl.col("pico_nocturno_pct") / 100.0)
+            .round(2)
+            .alias("pico_nocturno_kwh_month"),
+            (
+                pl.col("monthly_kwh").fill_null(0.0)
+                * pl.col("componente_reactiva_o_picos_pct")
+                / 100.0
+            )
+            .round(2)
+            .alias("componente_reactiva_o_picos_kwh_month"),
+        )
+        .with_columns(
+            (pl.col("carga_base_kwh_month") * pl.col("_eff_tariff"))
+            .round(0)
+            .alias("carga_base_cop_month"),
+            (pl.col("bloque_diurno_kwh_month") * pl.col("_eff_tariff"))
+            .round(0)
+            .alias("bloque_diurno_cop_month"),
+            (pl.col("pico_nocturno_kwh_month") * pl.col("_eff_tariff"))
+            .round(0)
+            .alias("pico_nocturno_cop_month"),
+            (pl.col("componente_reactiva_o_picos_kwh_month") * pl.col("_eff_tariff"))
+            .round(0)
+            .alias("componente_reactiva_o_picos_cop_month"),
+        )
     )
 
     layer2_col: list[str] = []
@@ -345,6 +414,7 @@ def estimate_end_uses_two_layers(
         "_tot",
         "monthly_kwh",
         "current_bill_cop",
+        "_eff_tariff",
         "carga_base_pct",
         "bloque_diurno_pct",
         "pico_nocturno_pct",
@@ -357,7 +427,8 @@ def estimate_end_uses_two_layers(
     ).iter_rows(named=True):
         is_suff = str(row["coverage_status"]) == "sufficient"
         m_kwh = float(row["monthly_kwh"] or 0.0)
-        bill_cop = float(row["current_bill_cop"] or (m_kwh * tariff_cop_per_kwh))
+        eff_tar = float(row["_eff_tariff"] or tariff_cop_per_kwh)
+        bill_cop = float(row["current_bill_cop"] or (m_kwh * eff_tar))
         spike_raw = row["short_spike_intensity"]
         spike_sig = (
             float(spike_raw)
@@ -375,6 +446,7 @@ def estimate_end_uses_two_layers(
             _build_layer2_json(
                 is_sufficient=is_suff,
                 total_24=float(row["_tot"] or 0.0),
+                monthly_kwh=m_kwh,
                 bill_cop=bill_cop,
                 c_base=float(row["carga_base_pct"] or 0.0),
                 c_day=float(row["bloque_diurno_pct"] or 0.0),
@@ -395,6 +467,14 @@ def estimate_end_uses_two_layers(
             "bloque_diurno_pct",
             "pico_nocturno_pct",
             "componente_reactiva_o_picos_pct",
+            "carga_base_kwh_month",
+            "bloque_diurno_kwh_month",
+            "pico_nocturno_kwh_month",
+            "componente_reactiva_o_picos_kwh_month",
+            "carga_base_cop_month",
+            "bloque_diurno_cop_month",
+            "pico_nocturno_cop_month",
+            "componente_reactiva_o_picos_cop_month",
             "coherence_score",
         )
         .with_columns(pl.Series("end_use_layer2_json", layer2_col, dtype=pl.String))

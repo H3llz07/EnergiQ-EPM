@@ -16,12 +16,116 @@ from energiq.analytics.end_uses import estimate_end_uses_two_layers
 from energiq.analytics.ice import compute_ice_scores
 from energiq.analytics.recommendations import build_portfolio_csv_text, generate_recommendations
 from energiq.analytics.segmentation import segment_households
-from energiq.analytics.simulation import build_el_nino_scenarios_rows
-from energiq.analytics.tariff_risk import evaluate_supervised_tariff_risk
+from energiq.analytics.simulation import build_el_nino_scenarios_rows, simulate_el_nino
+from energiq.analytics.tariff_risk import (
+    CANCELADA_POLICY_ES,
+    TARGET_DEFINITION_ES,
+    evaluate_supervised_tariff_risk,
+)
+from energiq.audit.profiler import compute_billing_ami_reconciliation
 from energiq.config import EnergiQConfig
 from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
 from energiq.features.ami_features import extract_ami_features
 from energiq.ingestion.loader import load_raw_tables
+
+EXTERNAL_REFERENCES_2026: list[dict[str, str]] = [
+    {
+        "decision_area": "Meta individual, recargos >110% y exención PREPAGO El Niño",
+        "entity": "CREG",
+        "document": "Resoluciones CREG 101 120, 101 126 y 101 142 de 2026",
+        "source_domain": "creg.gov.co",
+        "year": "2026",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Define meta diaria (mediana 12 meses), bandas <90% / 90–110% / >110%, "
+            "factores 1,30 (E1–E3) y 1,50 (E4–E6), y exención de recargo para PREPAGO."
+        ),
+    },
+    {
+        "decision_area": "Choque tarifario Base (+15%), umbral 130 kWh y subsidios",
+        "entity": "EPM",
+        "document": "Pliegos de Tarifas de Energía Eléctrica Antioquia 2026",
+        "source_domain": "epm.com.co",
+        "year": "2026",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Alza observada del CU Estrato 4 ene–oct 2026 (+15,4%: $859 a $991/kWh) "
+            "y subsistencia de 130 kWh/mes (>1.000 m s. n. m.)."
+        ),
+    },
+    {
+        "decision_area": "Ventana punta del sistema (18:00–20:59) frente a espectro 24h",
+        "entity": "XM (CND)",
+        "document": "Informes de Operación del SIN y Administración del Mercado 2024–2025",
+        "source_domain": "xm.com.co",
+        "year": "2024–2025",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "La demanda máxima del SIN ocurre en los periodos 19–21, mientras cada hogar "
+            "conserva su pico propio en el espectro completo 24h."
+        ),
+    },
+    {
+        "decision_area": "Solar Comunitaria (VPP) y Autogeneración bidireccional",
+        "entity": "CREG",
+        "document": "Resoluciones CREG 101 072 de 2025 y CREG 174 de 2021",
+        "source_domain": "creg.gov.co",
+        "year": "2021–2025",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Habilita Comunidades Energéticas / agregación virtual sin cubierta propia "
+            "y medición neta AGPE para Solar y Solar + Baterías."
+        ),
+    },
+    {
+        "decision_area": "Control y compensación de energía reactiva inductiva",
+        "entity": "CREG",
+        "document": "Resolución CREG 015 de 2018 (Cap. 12)",
+        "source_domain": "creg.gov.co",
+        "year": "2018 (vigente 2026)",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Penaliza excesos de reactiva inductiva >50% de la activa (Factor M) "
+            "y respalda la oferta CONTROL_REACTIVA."
+        ),
+    },
+    {
+        "decision_area": "Bandas orientativas de usos finales residenciales (Capa 2 NILM)",
+        "entity": "UPME / MinEnergía",
+        "document": "PAI-PROURE 2022–2030 (Res. 40156) y Balance de Energía Útil (BEU)",
+        "source_domain": "upme.gov.co",
+        "year": "2022–2024",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Respalda los rangos de refrigeración base, ducha eléctrica de pico breve, "
+            "motores e iluminación sin submedición."
+        ),
+    },
+    {
+        "decision_area": "Cohorte escalada 250.000 hogares y despliegue PREPAGO/AMI",
+        "entity": "EPM / CREG",
+        "document": "Informe de Gestión EPM 2024–2025 y Resolución CREG 101 001 de 2022",
+        "source_domain": "epm.com.co",
+        "year": "2022–2025",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "250.000 hogares equivale a ~8,5% de ~2,9 M clientes EPM en Antioquia; "
+            "Energía Prepago supera 330.000 usuarios."
+        ),
+    },
+    {
+        "decision_area": "Flexibilidad pico (12–32%) y reparto 65% traslado / 35% ahorro neto",
+        "entity": "The Brattle Group & LBNL",
+        "document": "Evaluaciones de Demand Response residencial, TOU y VPP",
+        "source_domain": "brattle.com",
+        "year": "2024–2025",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Sustenta reducciones conductuales/tecnológicas de pico y separación entre "
+            "desplazamiento a valle (65%) y conservación neta (35%)."
+        ),
+    },
+]
 
 
 @dataclass(frozen=True)
@@ -76,11 +180,17 @@ def run_full_pipeline(
     cfg = EnergiQConfig.load(config_dir)
     bundle = load_raw_tables(raw_dir, cfg.schema_mapping)
 
-    features_res = extract_ami_features(bundle.ami.frame, peak_hours=cfg.el_nino.peak_hours)
     customers_df = bundle.customers.collect() if bundle.customers is not None else None
     billing_df = bundle.billing.collect() if bundle.billing is not None else None
     notifications_df = bundle.notifications.collect() if bundle.notifications is not None else None
     open_arrears_df = bundle.open_arrears.collect() if bundle.open_arrears is not None else None
+
+    features_res = extract_ami_features(
+        bundle.ami.frame,
+        peak_hours=cfg.el_nino.peak_hours,
+        billing_df=billing_df,
+    )
+    billing_ami_reconciliation = compute_billing_ami_reconciliation(bundle.ami.frame, billing_df)
 
     ice_res = compute_ice_scores(features_res.household_features, customers=customers_df)
     seg_res = segment_households(ice_res.scores, features_res.hourly_profiles)
@@ -151,20 +261,33 @@ def run_full_pipeline(
 
     peak_start = f"{min(cfg.el_nino.peak_hours):02d}:00"
     peak_end = f"{max(cfg.el_nino.peak_hours) + 1:02d}:00"
+    has_notifications = notifications_df is not None and not notifications_df.is_empty()
     assumptions = [
-        f"Tarifa residencial de referencia: {cfg.el_nino.tariff_cop_per_kwh:,.0f} COP/kWh.",
-        f"Ventana punta evaluada: {peak_start}–{peak_end}.",
+        (
+            f"Tarifa efectiva por hogar desde active_unit_cop / factura (fallback ponderado "
+            f"{cfg.el_nino.tariff_cop_per_kwh:,.0f} COP/kWh vs. CU pleno 2026 ~$991/kWh)."
+        ),
+        (
+            f"Ventana punta SIN evaluada: {peak_start}–{peak_end}; el análisis de perfil "
+            "considera el espectro completo 24h (hora pico personal por hogar)."
+        ),
         (
             "ICE calculado por pares sin sesgo de tamaño ni mezcla de mora; "
             "Riesgo Tarifario en eje separado."
         ),
         (
+            "Privacidad EPM: estrato, ubicación, tipo de vivienda y notificaciones no vienen en "
+            "los 5 archivos; no se infieren ni inventan columnas ausentes."
+        ),
+        f"Salud de pago: {TARGET_DEFINITION_ES}",
+        f"Política facturas 'Cancelada': {CANCELADA_POLICY_ES}",
+        (
             "Usos finales Capa 1 (medido AMI 24h = 100%) alimentan modelos; "
             "Capa 2 es estimación orientativa."
         ),
         (
-            f"Silhouette global de segmentación: {seg_res.global_silhouette} "
-            f"(ARI {seg_res.stability_ari})."
+            f"Silhouette global de segmentación (k={seg_res.active_k}): "
+            f"{seg_res.global_silhouette} (ARI {seg_res.stability_ari})."
         ),
     ]
     if not ice_res.has_power_quality:
@@ -192,6 +315,127 @@ def run_full_pipeline(
         peak_hours=tuple(cfg.el_nino.peak_hours),
     )
 
+    base_sim = simulate_el_nino(
+        households_df=households_ice,
+        hourly_profiles_df=seg_res.hourly_profiles,
+        params={"preset": "base"},
+        config=cfg.el_nino,
+        payment_model=tariff_risk_res.model_artifact,
+    )
+    suff_hh_df = households_ice.filter(pl.col("coverage_status") == "sufficient")
+    total_suff_kwh = (
+        float(suff_hh_df["monthly_kwh"].fill_null(0.0).sum()) if sufficient_hh > 0 else 0.0
+    )
+    total_pot_kwh = (
+        float(suff_hh_df["potential_saving_kwh"].fill_null(0.0).sum()) if sufficient_hh > 0 else 0.0
+    )
+    total_pot_cop = (
+        float(suff_hh_df["potential_saving_cop"].fill_null(0.0).sum()) if sufficient_hh > 0 else 0.0
+    )
+    outside_sin_cnt = (
+        int(
+            suff_hh_df.filter(
+                ~pl.col("personal_peak_hour").is_in(list(cfg.el_nino.peak_hours))
+            ).height
+        )
+        if "personal_peak_hour" in suff_hh_df.columns
+        else 0
+    )
+    high_risk_cnt = int(suff_hh_df.filter(pl.col("tariff_risk_level") == "alto").height)
+    mora_cop_risk = float(tariff_risk_res.model_metrics.get("mora_cop_at_risk") or 0.0)
+    low_ice_df = suff_hh_df.filter(pl.col("ice_score").fill_null(100.0) < 60.0)
+    low_ice_kwh = float(low_ice_df["potential_saving_kwh"].fill_null(0.0).sum())
+    low_ice_cop = float(low_ice_df["potential_saving_cop"].fill_null(0.0).sum())
+    creg_risk_cnt = int(base_sim.get("sample_creg_surcharge_households") or 0)
+    pr_auc_val = tariff_risk_res.model_metrics.get("pr_auc") or 0.0
+
+    pillar_impact_matrix = [
+        {
+            "pillar": "1. Perfiles de consumo (24h)",
+            "finding": (
+                f"{seg_res.active_k} perfiles conductuales "
+                f"(Silhouette {seg_res.global_silhouette:.2f}); "
+                f"{outside_sin_cnt}/{sufficient_hh} hogares tienen pico propio fuera de "
+                f"{peak_start}–{peak_end}."
+            ),
+            "decision": (
+                "Focalizar gestión por régimen horario 24h en vez de aplicar "
+                "campañas únicas de noche."
+            ),
+            "energy_impact": (
+                f"{total_suff_kwh:,.0f} kWh/mes caracterizados "
+                f"({total_pot_kwh:,.1f} kWh/mes optimizables)"
+            ),
+            "money_impact_cop": f"${total_pot_cop:,.0f} COP/mes de oportunidad en la cohorte",
+        },
+        {
+            "pillar": "2. Salud de pago (eje separado)",
+            "finding": (
+                f"{high_risk_cnt}/{sufficient_hh} hogares en riesgo tarifario alto; "
+                f"AUC-PR OOF {pr_auc_val:.2f} sin fuga."
+            ),
+            "decision": (
+                "Enrutar hogares vulnerables a Energía Prepago (exenta CREG 101 120) "
+                "y alertas preventivas."
+            ),
+            "energy_impact": (
+                f"{creg_risk_cnt}/{sufficient_hh} hogares superan 110% de su meta "
+                "diaria CREG 101 120"
+            ),
+            "money_impact_cop": f"${mora_cop_risk:,.0f} COP/mes en cartera expuesta bajo choque",
+        },
+        {
+            "pillar": "3. Índice ICE (0–100)",
+            "finding": (
+                f"{low_ice_df.height}/{sufficient_hh} hogares con ICE < 60 "
+                "concentran brechas en curva punta y carga base."
+            ),
+            "decision": (
+                "Priorizar visitas técnicas y reconversión térmica en hogares con "
+                "ICE < 60 sin penalizar tamaño familiar."
+            ),
+            "energy_impact": f"{low_ice_kwh:,.1f} kWh/mes ahorrables en el subgrupo ICE < 60",
+            "money_impact_cop": f"${low_ice_cop:,.0f} COP/mes de alivio directo en facturas",
+        },
+        {
+            "pillar": "4. Usos finales NILM y Portafolio",
+            "finding": (
+                f"{recs_df.height} recomendaciones trazadas a las 5 señales NILM "
+                f"y portafolio EPM 6+2 (coherencia {avg_coherence:.2f})."
+            ),
+            "decision": (
+                "Desplegar ofertas priorizadas por señal dominante "
+                "(Solar+Baterías, Reactiva, Prepago, EPM a tu puerta)."
+            ),
+            "energy_impact": (
+                f"{total_pot_kwh:,.1f} kWh/mes ({total_pot_kwh * 12:,.0f} kWh/año en muestra)"
+            ),
+            "money_impact_cop": (
+                f"${total_pot_cop:,.0f} COP/mes (${total_pot_cop * 12:,.0f} COP/año)"
+            ),
+        },
+        {
+            "pillar": "5. Estrategia y Simulador El Niño",
+            "finding": (
+                f"Escenario Base (+15% tarifa, 30% adopción) evita "
+                f"{base_sim['cohort_avoided_peak_mw']} MW en punta y protege "
+                f"{base_sim['protected_households_from_mora']:,} hogares en cohorte."
+            ),
+            "decision": (
+                "Activar campaña de traslado 65%/35% y migración a PREPAGO "
+                "antes del pico de escasez."
+            ),
+            "energy_impact": (
+                f"{base_sim['cohort_saved_gwh']} GWh en {cfg.el_nino.horizon_months} meses "
+                "(250k hogares)"
+            ),
+            "money_impact_cop": (
+                f"${base_sim['cohort_saved_cop']:,.0f} COP ahorrados + "
+                f"${base_sim['creg_surcharge_cop_avoided']:,.0f} COP recargos CREG evitados"
+            ),
+        },
+    ]
+
     audit_metrics = {
         "dataset_mode": dataset_mode,
         "total_households": total_hh,
@@ -200,6 +444,8 @@ def run_full_pipeline(
         "temporal_coverage_days": features_res.temporal_coverage_days,
         "active_subindices": ice_res.active_subindices,
         "has_power_quality": ice_res.has_power_quality,
+        "has_notifications": has_notifications,
+        "active_k": int(seg_res.active_k),
         "peer_stratification_used": ice_res.peer_stratification_used,
         "sensitivity": ice_res.sensitivity,
         "silhouette_rows": seg_res.silhouette_rows,
@@ -208,6 +454,10 @@ def run_full_pipeline(
         "avg_nilm_coherence": avg_coherence,
         "correlations": corr_res.correlations,
         "key_findings": corr_res.key_findings,
+        "billing_status_audit": dict(bundle.billing_status_audit or {}),
+        "billing_ami_reconciliation": billing_ami_reconciliation,
+        "pillar_impact_matrix": pillar_impact_matrix,
+        "external_references": EXTERNAL_REFERENCES_2026,
         "assumptions": assumptions,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }

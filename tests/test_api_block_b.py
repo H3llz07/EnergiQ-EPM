@@ -457,3 +457,61 @@ def test_household_detail_prioritizes_top_24_anomalies_and_days_observed(
     for seg in nino_resp.json()["segment_contributions"]:
         assert seg["avg_peak_kw"] is not None
         assert seg["avg_peak_kw"] >= 0.0
+
+
+def test_block_b_api_exposes_24h_creg_cop_and_nilm_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_full_artifacts(tmp_path, dataset_mode="synthetic_demo")
+    hh_path = tmp_path / "households_ice.parquet"
+    hh_df = pl.read_parquet(hh_path).with_columns(
+        pl.Series("personal_peak_hour", [19, 10]),
+        pl.Series("personal_peak_kw", [1.0, 0.6]),
+        pl.Series("peak_regime", ["punta_sin", "manana"]),
+        pl.Series("creg_meta_daily_kwh", [8.5, 6.0]),
+        pl.Series("creg_recent_daily_kwh", [10.2, 5.2]),
+        pl.Series("creg_ratio_pct", [120.0, 86.7]),
+        pl.Series("creg_band", ["recargo_gt_110", "credito_lt_90"]),
+        pl.Series("creg_excess_kwh_month", [25.5, 0.0]),
+        pl.Series("creg_surcharge_factor", [1.30, 1.30]),
+        pl.Series("carga_base_kwh_month", [75.0, 54.0]),
+        pl.Series("carga_base_cop_month", [60000.0, 43200.0]),
+    )
+    hh_df.write_parquet(hh_path)
+    recs_path = tmp_path / "recommendations.parquet"
+    recs_df = pl.read_parquet(recs_path).with_columns(
+        pl.Series("trigger_signal_label", ["Señal A", "Señal B", "Señal C"]),
+        pl.Series("projected_ice_delta", [3.0, 2.0, 1.5]),
+        pl.Series(
+            "linked_nilm_signal_key",
+            ["iluminacion_entretenimiento", "iluminacion_entretenimiento", "refrigeracion_standby"],
+        ),
+    )
+    recs_df.write_parquet(recs_path)
+
+    monkeypatch.setattr(settings, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(settings, "DATASET_MODE", "synthetic_demo")
+    client = TestClient(app)
+
+    hh_resp = client.get("/api/households/HH_0001")
+    assert hh_resp.status_code == 200
+    hh = hh_resp.json()
+    assert hh["personal_peak_hour"] == 19
+    assert hh["peak_regime"] == "punta_sin"
+    assert hh["creg_101_120"]["band"] == "recargo_gt_110"
+    assert hh["end_uses"]["layer_1_measured"]["carga_base_kwh_month"] == 75.0
+    assert hh["recommendations"][0]["linked_nilm_signal_key"] == "iluminacion_entretenimiento"
+
+    nino_resp = client.post("/api/portfolio/el-nino/simulate", json={"preset": "base"})
+    assert nino_resp.status_code == 200
+    nino = nino_resp.json()
+    assert nino["cohort_saved_cop"] > 0.0
+    assert nino["sample_creg_surcharge_households"] == 1
+    assert nino["creg_surcharge_cop_avoided"] >= 0.0
+
+    nino_csv = client.get("/api/exports/el-nino.csv")
+    assert "cohorte_mw_ci90_inf" in nino_csv.text
+    assert "cohorte_recargo_creg_evitado_cop" in nino_csv.text
+    port_csv = client.get("/api/exports/portafolio.csv")
+    assert "senal_nilm_capa2" in port_csv.text

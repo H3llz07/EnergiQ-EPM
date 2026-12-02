@@ -77,6 +77,66 @@
         "title": "AuditKeyFinding",
         "type": "object"
       },
+      "BillingAmiReconciliation": {
+        "properties": {
+          "cycles_compared": {
+            "default": 0,
+            "title": "Cycles Compared",
+            "type": "integer"
+          },
+          "mean_abs_diff_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Abs Diff Pct"
+          },
+          "median_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Ratio"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "p25_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P25 Ratio"
+          },
+          "p75_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P75 Ratio"
+          }
+        },
+        "title": "BillingAmiReconciliation",
+        "type": "object"
+      },
       "ConfidenceInterval90": {
         "properties": {
           "lower": {
@@ -190,8 +250,49 @@
         "title": "CorrelationFinding",
         "type": "object"
       },
+      "CregGoalSummary": {
+        "properties": {
+          "band": {
+            "default": "neutral_90_110",
+            "title": "Band",
+            "type": "string"
+          },
+          "excess_kwh_month": {
+            "default": 0.0,
+            "title": "Excess Kwh Month",
+            "type": "number"
+          },
+          "meta_daily_kwh": {
+            "default": 0.0,
+            "title": "Meta Daily Kwh",
+            "type": "number"
+          },
+          "ratio_pct": {
+            "default": 0.0,
+            "title": "Ratio Pct",
+            "type": "number"
+          },
+          "recent_daily_kwh": {
+            "default": 0.0,
+            "title": "Recent Daily Kwh",
+            "type": "number"
+          },
+          "surcharge_factor": {
+            "default": 1.3,
+            "title": "Surcharge Factor",
+            "type": "number"
+          }
+        },
+        "title": "CregGoalSummary",
+        "type": "object"
+      },
       "DataStatusResponse": {
         "properties": {
+          "active_k": {
+            "default": 0,
+            "title": "Active K",
+            "type": "integer"
+          },
           "active_subindices": {
             "items": {
               "type": "string"
@@ -216,6 +317,21 @@
               }
             ],
             "title": "Avg Nilm Coherence"
+          },
+          "billing_ami_reconciliation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingAmiReconciliation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billing_status_audit": {
+            "additionalProperties": true,
+            "title": "Billing Status Audit",
+            "type": "object"
           },
           "correlations": {
             "items": {
@@ -243,9 +359,21 @@
             ],
             "title": "Default Household Id"
           },
+          "external_references": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalReferenceItem"
+            },
+            "title": "External References",
+            "type": "array"
+          },
           "generated_at": {
             "title": "Generated At",
             "type": "string"
+          },
+          "has_notifications": {
+            "default": false,
+            "title": "Has Notifications",
+            "type": "boolean"
           },
           "has_power_quality": {
             "title": "Has Power Quality",
@@ -276,6 +404,13 @@
             "default": false,
             "title": "Peer Stratification Used",
             "type": "boolean"
+          },
+          "pillar_impact_matrix": {
+            "items": {
+              "$ref": "#/components/schemas/PillarImpactRow"
+            },
+            "title": "Pillar Impact Matrix",
+            "type": "array"
           },
           "sensitivity": {
             "items": {
@@ -439,6 +574,16 @@
             "title": "Cohort Avoided Peak Mw",
             "type": "number"
           },
+          "cohort_creg_surcharge_households": {
+            "default": 0,
+            "title": "Cohort Creg Surcharge Households",
+            "type": "integer"
+          },
+          "cohort_saved_cop": {
+            "default": 0.0,
+            "title": "Cohort Saved Cop",
+            "type": "number"
+          },
           "cohort_saved_gwh": {
             "title": "Cohort Saved Gwh",
             "type": "number"
@@ -446,6 +591,11 @@
           "cohort_scale_households": {
             "title": "Cohort Scale Households",
             "type": "integer"
+          },
+          "creg_surcharge_cop_avoided": {
+            "default": 0.0,
+            "title": "Creg Surcharge Cop Avoided",
+            "type": "number"
           },
           "dataset_mode": {
             "enum": [
@@ -491,6 +641,11 @@
             "title": "Sample Avoided Peak Mw",
             "type": "number"
           },
+          "sample_creg_surcharge_households": {
+            "default": 0,
+            "title": "Sample Creg Surcharge Households",
+            "type": "integer"
+          },
           "sample_high_risk_households": {
             "anyOf": [
               {
@@ -506,6 +661,11 @@
             "default": 0,
             "title": "Sample Households",
             "type": "integer"
+          },
+          "sample_saved_cop": {
+            "default": 0.0,
+            "title": "Sample Saved Cop",
+            "type": "number"
           },
           "sample_saved_gwh": {
             "title": "Sample Saved Gwh",
@@ -547,16 +707,56 @@
       },
       "EndUseLayer1": {
         "properties": {
+          "bloque_diurno_cop_month": {
+            "default": 0.0,
+            "title": "Bloque Diurno Cop Month",
+            "type": "number"
+          },
+          "bloque_diurno_kwh_month": {
+            "default": 0.0,
+            "title": "Bloque Diurno Kwh Month",
+            "type": "number"
+          },
           "bloque_diurno_pct": {
             "title": "Bloque Diurno Pct",
+            "type": "number"
+          },
+          "carga_base_cop_month": {
+            "default": 0.0,
+            "title": "Carga Base Cop Month",
+            "type": "number"
+          },
+          "carga_base_kwh_month": {
+            "default": 0.0,
+            "title": "Carga Base Kwh Month",
             "type": "number"
           },
           "carga_base_pct": {
             "title": "Carga Base Pct",
             "type": "number"
           },
+          "componente_reactiva_o_picos_cop_month": {
+            "default": 0.0,
+            "title": "Componente Reactiva O Picos Cop Month",
+            "type": "number"
+          },
+          "componente_reactiva_o_picos_kwh_month": {
+            "default": 0.0,
+            "title": "Componente Reactiva O Picos Kwh Month",
+            "type": "number"
+          },
           "componente_reactiva_o_picos_pct": {
             "title": "Componente Reactiva O Picos Pct",
+            "type": "number"
+          },
+          "pico_nocturno_cop_month": {
+            "default": 0.0,
+            "title": "Pico Nocturno Cop Month",
+            "type": "number"
+          },
+          "pico_nocturno_kwh_month": {
+            "default": 0.0,
+            "title": "Pico Nocturno Kwh Month",
             "type": "number"
           },
           "pico_nocturno_pct": {
@@ -584,6 +784,16 @@
             "default": 0,
             "title": "Estimated Cop Min",
             "type": "integer"
+          },
+          "estimated_kwh_max": {
+            "default": 0.0,
+            "title": "Estimated Kwh Max",
+            "type": "number"
+          },
+          "estimated_kwh_min": {
+            "default": 0.0,
+            "title": "Estimated Kwh Min",
+            "type": "number"
           },
           "is_orientative_proxy": {
             "default": true,
@@ -649,6 +859,49 @@
           "methodology_note"
         ],
         "title": "EndUsesTwoLayers",
+        "type": "object"
+      },
+      "ExternalReferenceItem": {
+        "properties": {
+          "consulted_at": {
+            "title": "Consulted At",
+            "type": "string"
+          },
+          "decision_area": {
+            "title": "Decision Area",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "entity": {
+            "title": "Entity",
+            "type": "string"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "source_domain": {
+            "title": "Source Domain",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_area",
+          "entity",
+          "document",
+          "source_domain",
+          "year",
+          "consulted_at",
+          "justification"
+        ],
+        "title": "ExternalReferenceItem",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -772,6 +1025,16 @@
             "title": "Coverage Status",
             "type": "string"
           },
+          "creg_101_120": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CregGoalSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dataset_mode": {
             "enum": [
               "synthetic_demo",
@@ -827,10 +1090,43 @@
             "title": "Peak Hours",
             "type": "array"
           },
+          "peak_regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Regime"
+          },
           "peer_group": {
             "default": "Portafolio global",
             "title": "Peer Group",
             "type": "string"
+          },
+          "personal_peak_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Peak Hour"
+          },
+          "personal_peak_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Peak Kw"
           },
           "recommendations": {
             "items": {
@@ -1294,6 +1590,17 @@
             ],
             "title": "Brier Score"
           },
+          "cancelada_policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelada Policy"
+          },
           "cv_folds": {
             "default": 0,
             "title": "Cv Folds",
@@ -1322,6 +1629,11 @@
             "default": "heuristic_fallback",
             "title": "Model Name",
             "type": "string"
+          },
+          "mora_cop_at_risk": {
+            "default": 0.0,
+            "title": "Mora Cop At Risk",
+            "type": "number"
           },
           "positive_rate": {
             "default": 0.0,
@@ -1355,6 +1667,17 @@
             "title": "Supervised Model Used",
             "type": "boolean"
           },
+          "target_definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Definition"
+          },
           "top_features": {
             "items": {
               "$ref": "#/components/schemas/PaymentModelFeature"
@@ -1366,6 +1689,39 @@
         "title": "PaymentModelSummary",
         "type": "object"
       },
+      "PillarImpactRow": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "energy_impact": {
+            "title": "Energy Impact",
+            "type": "string"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "money_impact_cop": {
+            "title": "Money Impact Cop",
+            "type": "string"
+          },
+          "pillar": {
+            "title": "Pillar",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pillar",
+          "finding",
+          "decision",
+          "energy_impact",
+          "money_impact_cop"
+        ],
+        "title": "PillarImpactRow",
+        "type": "object"
+      },
       "PortfolioSummaryResponse": {
         "properties": {
           "avg_ice": {
@@ -1375,6 +1731,11 @@
           "avg_monthly_kwh": {
             "title": "Avg Monthly Kwh",
             "type": "number"
+          },
+          "creg_surcharge_risk_households": {
+            "default": 0,
+            "title": "Creg Surcharge Risk Households",
+            "type": "integer"
           },
           "dataset_mode": {
             "enum": [
@@ -1393,6 +1754,13 @@
               "$ref": "#/components/schemas/IceHistogramBin"
             },
             "title": "Ice Histogram",
+            "type": "array"
+          },
+          "pillar_impact_matrix": {
+            "items": {
+              "$ref": "#/components/schemas/PillarImpactRow"
+            },
+            "title": "Pillar Impact Matrix",
             "type": "array"
           },
           "segments": {
@@ -1445,6 +1813,11 @@
           "estimated_cost_cop": {
             "title": "Estimated Cost Cop",
             "type": "integer"
+          },
+          "linked_nilm_signal_key": {
+            "default": "",
+            "title": "Linked Nilm Signal Key",
+            "type": "string"
           },
           "offer_id": {
             "title": "Offer Id",
@@ -1605,6 +1978,16 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "potential_saving_cop_month": {
+            "default": 0.0,
+            "title": "Potential Saving Cop Month",
+            "type": "number"
+          },
+          "potential_saving_kwh_month": {
+            "default": 0.0,
+            "title": "Potential Saving Kwh Month",
+            "type": "number"
           },
           "segment": {
             "title": "Segment",

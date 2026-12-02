@@ -15,6 +15,8 @@ function buildSummary(segmentCount: 3 | 4): PortfolioSummaryResponse {
       avg_ice: 64.7,
       avg_monthly_kwh: 175,
       share_pct: 45.5,
+      potential_saving_kwh_month: 12.5,
+      potential_saving_cop_month: 11000,
     },
     {
       segment: "pico_nocturno",
@@ -23,6 +25,8 @@ function buildSummary(segmentCount: 3 | 4): PortfolioSummaryResponse {
       avg_ice: 56.2,
       avg_monthly_kwh: 142,
       share_pct: 27.3,
+      potential_saving_kwh_month: 18.2,
+      potential_saving_cop_month: 16000,
     },
     {
       segment: "carga_base_elevada",
@@ -31,6 +35,8 @@ function buildSummary(segmentCount: 3 | 4): PortfolioSummaryResponse {
       avg_ice: 41.8,
       avg_monthly_kwh: 115,
       share_pct: 27.3,
+      potential_saving_kwh_month: 21.0,
+      potential_saving_cop_month: 18500,
     },
   ];
 
@@ -45,6 +51,8 @@ function buildSummary(segmentCount: 3 | 4): PortfolioSummaryResponse {
             avg_ice: 38.4,
             avg_monthly_kwh: 160,
             share_pct: 15.0,
+            potential_saving_kwh_month: 24.0,
+            potential_saving_cop_month: 21000,
           },
         ]
       : baseSegments;
@@ -55,6 +63,7 @@ function buildSummary(segmentCount: 3 | 4): PortfolioSummaryResponse {
     avg_ice: 56.1,
     avg_monthly_kwh: 149.4,
     high_risk_households: 6,
+    creg_surcharge_risk_households: segmentCount === 3 ? 3 : 14,
     total_potential_saving_cop_month: 850000,
     ice_histogram: [
       { bin_label: "0-20", min_ice: 0, max_ice: 20, count: 1 },

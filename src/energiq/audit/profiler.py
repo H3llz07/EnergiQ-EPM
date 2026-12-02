@@ -1,9 +1,9 @@
 """Automated dataset quality profiler for raw EPM or synthetic tables."""
 
-from pathlib import Path
+from typing import Any
 
 import polars as pl
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from energiq.config import SchemaMappingConfig
 from energiq.features.ami_features import MIN_SUFFICIENT_HOURS
@@ -30,9 +30,131 @@ class DataAuditReport(BaseModel):
     has_billing: bool
     has_customers: bool
     has_notifications: bool
+    billing_status_audit: dict[str, Any] = Field(default_factory=dict)
+    temporal_alignment: dict[str, Any] = Field(default_factory=dict)
+    billing_ami_reconciliation: dict[str, Any] = Field(default_factory=dict)
 
 
-def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditReport:
+def compute_billing_ami_reconciliation(
+    ami_lf: pl.LazyFrame | pl.DataFrame,
+    billing_df: pl.DataFrame | None,
+) -> dict[str, Any]:
+    """Compare billed active kWh per cycle against summed hourly AMI readings."""
+    empty_res: dict[str, Any] = {
+        "cycles_compared": 0,
+        "median_ratio": None,
+        "p25_ratio": None,
+        "p75_ratio": None,
+        "mean_abs_diff_pct": None,
+        "note": "Sin columna billed_kwh disponible para conciliación directa ciclo vs. AMI.",
+    }
+    if billing_df is None or billing_df.is_empty():
+        return empty_res
+    if not {"household_id", "billing_period", "billed_kwh"}.issubset(set(billing_df.columns)):
+        return empty_res
+
+    valid_bills = (
+        billing_df.with_columns(
+            pl.col("billed_kwh").cast(pl.Float64, strict=False).alias("_billed_kwh"),
+            pl.col("billing_period").cast(pl.String).str.slice(0, 7).alias("_ym"),
+        )
+        .filter(pl.col("_billed_kwh").is_not_null() & (pl.col("_billed_kwh") > 0.0))
+        .group_by(["household_id", "_ym"])
+        .agg(pl.col("_billed_kwh").sum().alias("_billed_kwh"))
+    )
+    if valid_bills.is_empty():
+        return empty_res
+
+    lf = ami_lf.lazy() if isinstance(ami_lf, pl.DataFrame) else ami_lf
+    ami_monthly = (
+        lf.with_columns(pl.col("timestamp").dt.strftime("%Y-%m").alias("_ym"))
+        .group_by(["household_id", "_ym"])
+        .agg(
+            pl.col("active_kwh").fill_null(0.0).sum().alias("_ami_kwh"),
+            pl.len().alias("_hours_in_month"),
+        )
+        .filter(pl.col("_hours_in_month") >= 480)
+        .collect()
+    )
+    if ami_monthly.is_empty():
+        return empty_res
+
+    joined = (
+        valid_bills.join(ami_monthly, on=["household_id", "_ym"], how="inner")
+        .filter(pl.col("_ami_kwh") > 1.0)
+        .with_columns(
+            (pl.col("_billed_kwh") / pl.col("_ami_kwh")).alias("_ratio"),
+            (
+                ((pl.col("_billed_kwh") - pl.col("_ami_kwh")).abs() / pl.col("_ami_kwh")) * 100.0
+            ).alias("_abs_diff_pct"),
+        )
+    )
+    if joined.is_empty():
+        return empty_res
+
+    med_ratio = float(joined["_ratio"].median() or 0.0)
+    p25_ratio = float(joined["_ratio"].quantile(0.25, interpolation="linear") or 0.0)
+    p75_ratio = float(joined["_ratio"].quantile(0.75, interpolation="linear") or 0.0)
+    mean_abs_diff = float(joined["_abs_diff_pct"].mean() or 0.0)
+
+    return {
+        "cycles_compared": int(joined.height),
+        "median_ratio": round(med_ratio, 3),
+        "p25_ratio": round(p25_ratio, 3),
+        "p75_ratio": round(p75_ratio, 3),
+        "mean_abs_diff_pct": round(mean_abs_diff, 2),
+        "note": (
+            f"Conciliación mensual sobre {joined.height} ciclos con >=480 h AMI: "
+            f"mediana kWh facturado/AMI = {med_ratio:.3f} (desviación por fecha móvil de corte)."
+        ),
+    }
+
+
+def _compute_temporal_alignment(
+    min_ts: Any,
+    max_ts: Any,
+    billing_audit: dict[str, Any],
+    billing_df: pl.DataFrame | None,
+) -> dict[str, Any]:
+    ami_start = min_ts.strftime("%Y-%m-%d") if min_ts is not None else None
+    ami_end = max_ts.strftime("%Y-%m-%d") if max_ts is not None else None
+
+    bill_start = billing_audit.get("billing_period_min")
+    bill_end = billing_audit.get("billing_period_max")
+    if (
+        (bill_start is None or bill_end is None)
+        and billing_df is not None
+        and not billing_df.is_empty()
+    ):
+        if "billing_period" in billing_df.columns:
+            periods = [str(p)[:10] for p in billing_df["billing_period"].drop_nulls().to_list()]
+            if periods:
+                bill_start = bill_start or min(periods)
+                bill_end = bill_end or max(periods)
+
+    overlap_days: int | None = None
+    if ami_start and ami_end and bill_start and bill_end:
+        from datetime import date
+
+        try:
+            s_ov = max(date.fromisoformat(ami_start[:10]), date.fromisoformat(str(bill_start)[:10]))
+            e_ov = min(date.fromisoformat(ami_end[:10]), date.fromisoformat(str(bill_end)[:10]))
+            overlap_days = max(0, (e_ov - s_ov).days)
+        except ValueError:
+            overlap_days = None
+
+    return {
+        "ami_start": ami_start,
+        "ami_end": ami_end,
+        "billing_start": str(bill_start)[:10] if bill_start else None,
+        "billing_end": str(bill_end)[:10] if bill_end else None,
+        "dias_mora_ref_date": billing_audit.get("effective_ref_date")
+        or billing_audit.get("ref_date"),
+        "overlap_days": overlap_days,
+    }
+
+
+def audit_raw_dataset(raw_dir: Any, mapping: SchemaMappingConfig) -> DataAuditReport:
     """Profile raw tables in raw_dir using configs/schema_mapping.yaml."""
     bundle = load_raw_tables(raw_dir, mapping)
     lf = bundle.ami.frame
@@ -73,6 +195,10 @@ def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditR
         for col in cols
     }
 
+    billing_df = bundle.billing.collect() if bundle.billing is not None else None
+    billing_audit = dict(bundle.billing_status_audit or {})
+    reconciliation = compute_billing_ami_reconciliation(lf, billing_df)
+
     if total_rows == 0:
         return DataAuditReport(
             raw_dir=str(raw_dir),
@@ -94,6 +220,9 @@ def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditR
             has_billing=bundle.billing is not None,
             has_customers=bundle.customers is not None,
             has_notifications=bundle.notifications is not None,
+            billing_status_audit=billing_audit,
+            temporal_alignment=_compute_temporal_alignment(None, None, billing_audit, billing_df),
+            billing_ami_reconciliation=reconciliation,
         )
 
     min_ts = stats_row["_min_ts"]
@@ -129,4 +258,7 @@ def audit_raw_dataset(raw_dir: Path, mapping: SchemaMappingConfig) -> DataAuditR
         has_billing=bundle.billing is not None,
         has_customers=bundle.customers is not None,
         has_notifications=bundle.notifications is not None,
+        billing_status_audit=billing_audit,
+        temporal_alignment=_compute_temporal_alignment(min_ts, max_ts, billing_audit, billing_df),
+        billing_ami_reconciliation=reconciliation,
     )

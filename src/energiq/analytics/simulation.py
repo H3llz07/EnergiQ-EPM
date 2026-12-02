@@ -130,6 +130,41 @@ def _bootstrap_el_nino_ci90(
     return mw_ci, gwh_ci
 
 
+def _resolve_effective_tariff_vector(suff: pl.DataFrame, default_tariff: float) -> np.ndarray:
+    """Resolve per-household COP/kWh prioritizing active_unit_cop, then bill/kWh, then fallback."""
+    n = suff.height
+    eff_col = (
+        suff["effective_tariff_cop_per_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "effective_tariff_cop_per_kwh" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    unit_col = (
+        suff["active_unit_cop"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "active_unit_cop" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    bill_col = (
+        suff["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "current_bill_cop" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    kwh_col = (
+        suff["monthly_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "monthly_kwh" in suff.columns
+        else np.zeros(n, dtype=np.float64)
+    )
+    ratio_col = np.where(
+        (bill_col > 0.0) & (kwh_col > 0.0),
+        np.clip(
+            bill_col / np.maximum(kwh_col, 1e-6), MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
+        ),
+        float(default_tariff),
+    )
+    unit_valid = (unit_col >= MIN_EFFECTIVE_TARIFF_COP) & (unit_col <= MAX_EFFECTIVE_TARIFF_COP)
+    eff_valid = (eff_col >= MIN_EFFECTIVE_TARIFF_COP) & (eff_col <= MAX_EFFECTIVE_TARIFF_COP)
+    return np.where(eff_valid, eff_col, np.where(unit_valid, unit_col, ratio_col))
+
+
 def _compute_vulnerability_vector(
     suff: pl.DataFrame,
     bill_scale: float,
@@ -298,6 +333,85 @@ def simulate_el_nino(
     cohort_avoided_peak_mw = round(sample_avoided_peak_mw * scale_factor, 3)
     cohort_saved_gwh = round(sample_saved_gwh * scale_factor, 3)
 
+    hh_tariff_arr = _resolve_effective_tariff_vector(suff, float(config.tariff_cop_per_kwh))
+    hh_daily_saved = hh_peak_block_arr * peak_shift_pct * adoption_rate * 0.35
+    sample_saved_cop = round(
+        float(np.sum(hh_daily_saved * 30.0 * horizon_months * hh_tariff_arr)), 2
+    )
+    cohort_saved_cop = round(sample_saved_cop * scale_factor, 2)
+
+    creg_meta_arr = (
+        suff["creg_meta_daily_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "creg_meta_daily_kwh" in suff.columns
+        else np.zeros(suff.height, dtype=np.float64)
+    )
+    creg_recent_arr = (
+        suff["creg_recent_daily_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "creg_recent_daily_kwh" in suff.columns
+        else np.zeros(suff.height, dtype=np.float64)
+    )
+    creg_excess_arr = (
+        suff["creg_excess_kwh_month"].fill_null(0.0).to_numpy().astype(np.float64)
+        if "creg_excess_kwh_month" in suff.columns
+        else np.zeros(suff.height, dtype=np.float64)
+    )
+    creg_factor_arr = (
+        suff["creg_surcharge_factor"].fill_null(1.30).to_numpy().astype(np.float64)
+        if "creg_surcharge_factor" in suff.columns
+        else np.full(suff.height, 1.30, dtype=np.float64)
+    )
+    if "creg_band" in suff.columns:
+        creg_risk_mask = (suff["creg_band"].fill_null("") == "recargo_gt_110").to_numpy() | (
+            creg_excess_arr > 0.0
+        )
+    else:
+        creg_risk_mask = creg_excess_arr > 0.0
+    sample_creg_surcharge_households = int(creg_risk_mask.sum())
+    cohort_creg_surcharge_households = int(round(sample_creg_surcharge_households * scale_factor))
+
+    base_surcharge_month = creg_excess_arr * hh_tariff_arr * np.maximum(0.0, creg_factor_arr - 1.0)
+    post_daily = np.maximum(0.0, creg_recent_arr - hh_daily_saved)
+    post_excess_month = np.where(
+        creg_meta_arr > 0.0,
+        np.maximum(0.0, (post_daily - 1.10 * creg_meta_arr) * 30.0),
+        0.0,
+    )
+    risk_lvl_arr = (
+        suff["tariff_risk_level"].fill_null("bajo").to_numpy()
+        if "tariff_risk_level" in suff.columns
+        else np.full(suff.height, "bajo", dtype=object)
+    )
+    days_od_arr = (
+        suff["days_overdue"].fill_null(0).to_numpy().astype(np.float64)
+        if "days_overdue" in suff.columns
+        else np.zeros(suff.height, dtype=np.float64)
+    )
+    oa_cnt_arr = (
+        suff["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
+        if "open_arrears_count" in suff.columns
+        else np.zeros(suff.height, dtype=np.float64)
+    )
+    prepago_eligible = (
+        (risk_lvl_arr == "alto")
+        | (risk_lvl_arr == "medio")
+        | (days_od_arr > MORA_DAYS_THRESHOLD)
+        | (oa_cnt_arr > 0.0)
+    )
+    post_surcharge_month = (
+        post_excess_month
+        * hh_tariff_arr
+        * np.maximum(0.0, creg_factor_arr - 1.0)
+        * np.where(prepago_eligible, 1.0 - adoption_rate, 1.0)
+    )
+    creg_surcharge_cop_avoided = round(
+        float(
+            np.sum(np.maximum(0.0, base_surcharge_month - post_surcharge_month))
+            * horizon_months
+            * scale_factor
+        ),
+        2,
+    )
+
     avoided_peak_mw_ci90, saved_gwh_ci90 = _bootstrap_el_nino_ci90(
         hh_peak_kw=hh_peak_arr,
         hh_peak_block_kwh=hh_peak_block_arr,
@@ -366,18 +480,7 @@ def simulate_el_nino(
         stressed_vuln = _compute_vulnerability_vector(
             suff, bill_scale, bill_multiplier=1.0 + tariff_increase_pct
         )
-        current_bill_arr = (
-            suff["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64)
-            if "current_bill_cop" in suff.columns
-            else np.zeros(suff.height, dtype=np.float64)
-        )
-        bill_exposure_mult = 0.55 + 0.65 * np.clip(
-            current_bill_arr / max(1.0, bill_scale), 0.2, 1.5
-        )
-        tariff_shock_pts = tariff_increase_pct * 85.0 * bill_exposure_mult
-        stressed_score = np.clip(
-            stressed_probs * 70.0 + stressed_vuln * 0.30 + tariff_shock_pts, 0.0, 100.0
-        )
+        stressed_score = np.clip(stressed_probs * 70.0 + stressed_vuln * 0.30, 0.0, 100.0)
         stressed_high_mask = (stressed_score >= HIGH_RISK_THRESHOLD_SCORE) | (
             stressed_probs >= MODEL_HIGH_RISK_PROB
         )
@@ -420,14 +523,9 @@ def simulate_el_nino(
                     peak_multiplier=relieved_peak_mult,
                 ),
             )
-            relieved_shock_pts = np.maximum(
-                0.0, tariff_shock_pts - bill_relief_frac * 95.0 * bill_exposure_mult
-            )
             relieved_score = np.minimum(
                 stressed_score,
-                np.clip(
-                    relieved_probs * 70.0 + relieved_vuln * 0.30 + relieved_shock_pts, 0.0, 100.0
-                ),
+                np.clip(relieved_probs * 70.0 + relieved_vuln * 0.30, 0.0, 100.0),
             )
 
             discrete_crossed = float(
@@ -527,19 +625,26 @@ def simulate_el_nino(
     peak_start = f"{min(config.peak_hours):02d}:00"
     peak_end = f"{max(config.peak_hours) + 1:02d}:00"
     assumptions = [
-        f"Ventana punta oficial simulada: {peak_start}–{peak_end}.",
         (
-            f"Horizonte: {horizon_months} meses; "
-            f"tasa de adopción simulada: {adoption_rate * 100:.0f}%."
+            f"Ventana punta SIN simulada: {peak_start}–{peak_end} (periodos XM 19–21); "
+            "el perfil individual considera todo el espectro 24h."
         ),
         (
-            f"Proyección de cohorte escalada linealmente desde {suff.height} hogares suficientes "
-            f"a {config.cohort_scale_households:,} hogares "
-            f"(IC 90% bootstrap B={BOOTSTRAP_REPLICATES})."
+            f"Horizonte: {horizon_months} meses; adopción: {adoption_rate * 100:.0f}%; "
+            "choque Base +15% validado por alza real del CU EPM ene–oct 2026 (+15,4%)."
         ),
         (
-            "Ahorro en GWh consistente con el área neta reducida en punta (35% conservación "
-            "neta y 65% desplazamiento a valle); potencial técnico simulado."
+            f"Escalamiento lineal desde n={suff.height} medidores hacia "
+            f"{config.cohort_scale_households:,} hogares (~8,5% de ~2,9M clientes EPM; "
+            f"IC 90% bootstrap B={BOOTSTRAP_REPLICATES} mide varianza y asume representatividad)."
+        ),
+        (
+            "Física 65% traslado a valle / 35% conservación neta (Brattle/LBNL 2024–2025) y "
+            "ahorro COP con tarifa real (active_unit_cop, fallback $770/kWh); potencial simulado."
+        ),
+        (
+            "CREG 101 120 de 2026: meta = mediana diaria 12m; recargo >110% (+30% subsidiados / "
+            "+50% no subsidiados) con exención regulatoria explícita para medidores PREPAGO."
         ),
     ]
 
@@ -549,13 +654,18 @@ def simulate_el_nino(
         "sample_high_risk_households": sample_high_risk,
         "sample_avoided_peak_mw": sample_avoided_peak_mw,
         "sample_saved_gwh": sample_saved_gwh,
+        "sample_saved_cop": sample_saved_cop,
         "cohort_scale_households": config.cohort_scale_households,
         "cohort_avoided_peak_mw": cohort_avoided_peak_mw,
         "cohort_saved_gwh": cohort_saved_gwh,
+        "cohort_saved_cop": cohort_saved_cop,
         "avoided_peak_mw_ci90": avoided_peak_mw_ci90,
         "saved_gwh_ci90": saved_gwh_ci90,
         "projected_high_risk_households": projected_high_risk,
         "protected_households_from_mora": protected_households,
+        "sample_creg_surcharge_households": sample_creg_surcharge_households,
+        "cohort_creg_surcharge_households": cohort_creg_surcharge_households,
+        "creg_surcharge_cop_avoided": creg_surcharge_cop_avoided,
         "equivalent_peak_homes": equivalent_peak_homes,
         "segment_contributions": segment_contributions,
         "peak_hours": list(config.peak_hours),
@@ -581,11 +691,20 @@ def build_el_nino_scenarios_rows(
             "muestra_hogares",
             "muestra_mw_evitados_punta",
             "muestra_gwh_ahorrados",
+            "muestra_cop_ahorrados",
             "cohorte_hogares",
             "cohorte_mw_evitados_punta",
+            "cohorte_mw_ci90_inf",
+            "cohorte_mw_ci90_sup",
             "cohorte_gwh_ahorrados",
+            "cohorte_gwh_ci90_inf",
+            "cohorte_gwh_ci90_sup",
+            "cohorte_cop_ahorrados",
             "clientes_riesgo_tarifario_alto",
             "hogares_protegidos_mora",
+            "muestra_clientes_riesgo_recargo_creg",
+            "cohorte_clientes_riesgo_recargo_creg",
+            "cohorte_recargo_creg_evitado_cop",
             "hogares_equivalentes_punta",
         ]
     ]
@@ -603,6 +722,8 @@ def build_el_nino_scenarios_rows(
             config=config,
             payment_model=payment_model,
         )
+        mw_ci = sim.get("avoided_peak_mw_ci90") or {"lower": 0.0, "upper": 0.0}
+        gwh_ci = sim.get("saved_gwh_ci90") or {"lower": 0.0, "upper": 0.0}
         rows.append(
             [
                 preset.label,
@@ -613,11 +734,20 @@ def build_el_nino_scenarios_rows(
                 sim["sample_households"],
                 sim["sample_avoided_peak_mw"],
                 sim["sample_saved_gwh"],
+                sim["sample_saved_cop"],
                 sim["cohort_scale_households"],
                 sim["cohort_avoided_peak_mw"],
+                mw_ci["lower"],
+                mw_ci["upper"],
                 sim["cohort_saved_gwh"],
+                gwh_ci["lower"],
+                gwh_ci["upper"],
+                sim["cohort_saved_cop"],
                 sim["projected_high_risk_households"],
                 sim["protected_households_from_mora"],
+                sim["sample_creg_surcharge_households"],
+                sim["cohort_creg_surcharge_households"],
+                sim["creg_surcharge_cop_avoided"],
                 sim["equivalent_peak_homes"],
             ]
         )
@@ -643,7 +773,12 @@ def simulate_household_actions(
         or (float(household.get("tariff_risk_score") or 0.0) / 100.0)
     )
 
-    if monthly_kwh > 0 and current_bill > 0:
+    unit_tar = float(
+        household.get("effective_tariff_cop_per_kwh") or household.get("active_unit_cop") or 0.0
+    )
+    if MIN_EFFECTIVE_TARIFF_COP <= unit_tar <= MAX_EFFECTIVE_TARIFF_COP:
+        effective_tariff = unit_tar
+    elif monthly_kwh > 0 and current_bill > 0:
         effective_tariff = max(
             MIN_EFFECTIVE_TARIFF_COP,
             min(MAX_EFFECTIVE_TARIFF_COP, current_bill / monthly_kwh),
