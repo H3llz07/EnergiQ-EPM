@@ -273,11 +273,49 @@ def test_compute_portfolio_correlations_bh_fdr_and_structural_note() -> None:
         "estructural" in peak_corr["interpretation"].lower() or "35%" in peak_corr["interpretation"]
     )
 
-    # Non-significant axis must not overclaim association in headline
+    # Non-significant axis must not overclaim independence when |rho| >= 0.25
     size_corr = next(c for c in res.correlations if c["key"] == "size_invariance_kwh_vs_ice")
     if size_corr["p_value"] is not None and size_corr["p_value"] >= 0.05:
-        assert (
-            "no significativa" in size_corr["headline"].lower()
-            or "sin asociación significativa" in size_corr["headline"].lower()
-            or "independiente" in size_corr["headline"].lower()
-        )
+        if abs(size_corr["coefficient"]) < 0.25:
+            assert "independiente" in size_corr["headline"].lower()
+        else:
+            assert "no concluyente" in size_corr["headline"].lower()
+            assert "independiente" not in size_corr["headline"].lower()
+
+
+def test_correlations_fdr_prevents_overclaiming_and_rejects_false_independence() -> None:
+    # Construct n=10 cohort where monthly_kwh correlates moderately with ice_score (p > 0.05)
+    # and peak_share has nominal p < 0.05 that does not survive BH-FDR or signals trend
+    hh = pl.DataFrame(
+        {
+            "household_id": [f"H{i:02d}" for i in range(10)],
+            "coverage_status": ["sufficient"] * 10,
+            "segment": ["eficiente_estable"] * 5 + ["pico_nocturno"] * 5,
+            "segment_label": ["Eficiente estable"] * 5 + ["Pico nocturno marcado"] * 5,
+            "monthly_kwh": [100.0, 140.0, 120.0, 190.0, 160.0, 210.0, 180.0, 240.0, 220.0, 260.0],
+            "ice_score": [30.0, 55.0, 40.0, 48.0, 62.0, 52.0, 70.0, 65.0, 78.0, 60.0],
+            "peak_share": [0.28, 0.22, 0.25, 0.24, 0.19, 0.21, 0.17, 0.18, 0.14, 0.20],
+            "tariff_risk_score": [50.0, 40.0, 55.0, 35.0, 60.0, 30.0, 45.0, 65.0, 32.0, 58.0],
+            "delinquency_probability": [0.4, 0.3, 0.5, 0.25, 0.6, 0.2, 0.35, 0.7, 0.22, 0.55],
+            "carga_base_pct": [35.0, 40.0, 38.0, 42.0, 39.0, 41.0, 44.0, 37.0, 46.0, 40.0],
+            "coherence_score": [0.80, 0.85, 0.81, 0.83, 0.84, 0.86, 0.82, 0.79, 0.88, 0.83],
+            "componente_reactiva_o_picos_pct": [5.0, 4.0, 6.0, 3.0, 5.5, 2.5, 4.2, 7.0, 2.0, 4.8],
+            "volatility_cv": [0.22, 0.19, 0.24, 0.18, 0.21, 0.17, 0.20, 0.26, 0.16, 0.22],
+        }
+    )
+    hp = pl.DataFrame(
+        {
+            "household_id": ["H00"] * 24,
+            "hour": list(range(24)),
+            "household_kwh": [0.2 if h not in (18, 19, 20) else 0.5 for h in range(24)],
+        }
+    )
+    res = compute_portfolio_correlations(hh, hp, notifications_df=None, peak_hours=(18, 19, 20))
+    size_corr = next(c for c in res.correlations if c["key"] == "size_invariance_kwh_vs_ice")
+    assert abs(size_corr["coefficient"]) >= 0.25
+    assert "independiente del tamaño" not in size_corr["headline"].lower()
+
+    peak_corr = next(c for c in res.correlations if c["key"] == "peak_vs_ice")
+    if peak_corr["p_value"] is not None and peak_corr["p_value"] < 0.05:
+        if peak_corr["q_value"] is not None and peak_corr["q_value"] >= 0.10:
+            assert "pruebas múltiples" in peak_corr["interpretation"].lower()

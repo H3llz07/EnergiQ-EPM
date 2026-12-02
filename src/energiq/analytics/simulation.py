@@ -51,12 +51,24 @@ def _build_model_feature_matrix(
         if fname == "_bill_ratio":
             arr = np.clip((current_bill * bill_multiplier) / safe_scale, 0.0, 2.0)
         elif fname == "_bill_trend":
-            base_trend = (
-                df["_bill_trend"].fill_null(0.0).to_numpy().astype(np.float64)
-                if "_bill_trend" in df.columns
-                else np.zeros(n, dtype=np.float64)
-            )
+            if "bill_trend" in df.columns:
+                base_trend = df["bill_trend"].fill_null(0.0).to_numpy().astype(np.float64)
+            elif "_bill_trend" in df.columns:
+                base_trend = df["_bill_trend"].fill_null(0.0).to_numpy().astype(np.float64)
+            else:
+                base_trend = np.zeros(n, dtype=np.float64)
             arr = np.clip(base_trend + trend_delta, -0.5, 1.0)
+        elif fname == "_notifications_norm":
+            if "notifications_norm" in df.columns:
+                arr = np.clip(
+                    df["notifications_norm"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            elif "_notifications_norm" in df.columns:
+                arr = np.clip(
+                    df["_notifications_norm"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            else:
+                arr = np.zeros(n, dtype=np.float64)
         elif fname == "_subsidy_share":
             if "subsidy_share" in df.columns:
                 arr = np.clip(
@@ -328,7 +340,7 @@ def simulate_el_nino(
             bill_multiplier=1.0 + tariff_increase_pct,
             trend_delta=tariff_increase_pct,
         )
-        stressed_probs = np.maximum(
+        stressed_model_probs = np.maximum(
             base_probs, predict_calibrated_probability(payment_model, X_stressed)
         )
 
@@ -350,7 +362,7 @@ def simulate_el_nino(
             ),
             0.0,
         )
-        stressed_probs = np.maximum(stressed_probs, arrears_floor)
+        stressed_probs = np.maximum(stressed_model_probs, arrears_floor)
         stressed_vuln = _compute_vulnerability_vector(
             suff, bill_scale, bill_multiplier=1.0 + tariff_increase_pct
         )
@@ -369,7 +381,8 @@ def simulate_el_nino(
         stressed_high_mask = (stressed_score >= HIGH_RISK_THRESHOLD_SCORE) | (
             stressed_probs >= MODEL_HIGH_RISK_PROB
         )
-        projected_high_risk = int(stressed_high_mask.sum())
+        sample_high_risk = int(stressed_high_mask.sum())
+        projected_high_risk = int(round(sample_high_risk * scale_factor))
 
         if adoption_rate <= 0.0 or peak_shift_pct <= 0.0:
             protected_households = 0
@@ -392,8 +405,11 @@ def simulate_el_nino(
                 trend_delta=tariff_increase_pct - bill_relief_frac,
                 peak_multiplier=relieved_peak_mult,
             )
-            relieved_probs = np.minimum(
-                stressed_probs, predict_calibrated_probability(payment_model, X_relieved)
+            relieved_model_probs = np.minimum(
+                stressed_model_probs, predict_calibrated_probability(payment_model, X_relieved)
+            )
+            relieved_probs = np.maximum(
+                relieved_model_probs, arrears_floor * (1.0 - bill_relief_frac * 0.75)
             )
             relieved_vuln = np.minimum(
                 stressed_vuln,
@@ -421,19 +437,21 @@ def simulate_el_nino(
                     & (relieved_probs < MODEL_HIGH_RISK_PROB)
                 ).sum()
             )
-            continuous_relief = float(
-                np.maximum(0.0, (stressed_score - relieved_score) / HIGH_RISK_THRESHOLD_SCORE)[
-                    stressed_high_mask
-                ].sum()
+            expected_mora_drop = float(
+                np.maximum(0.0, stressed_probs - relieved_probs)[stressed_high_mask].sum()
             )
-            protected_households = int(
-                round(max(discrete_crossed, continuous_relief) * adoption_rate * scale_factor)
+            protected_households = min(
+                projected_high_risk,
+                int(
+                    round(max(discrete_crossed, expected_mora_drop) * adoption_rate * scale_factor)
+                ),
             )
     else:
         base_risk = suff["tariff_risk_score"].fill_null(0.0).to_numpy().astype(np.float64)
         stressed_scores = np.clip(base_risk + tariff_increase_pct * 80.0, 0.0, 100.0)
         stressed_high_mask = stressed_scores >= HIGH_RISK_THRESHOLD_SCORE
-        projected_high_risk = int(stressed_high_mask.sum())
+        sample_high_risk = int(stressed_high_mask.sum())
+        projected_high_risk = int(round(sample_high_risk * scale_factor))
 
         if adoption_rate <= 0.0 or peak_shift_pct <= 0.0:
             protected_households = 0
@@ -443,13 +461,16 @@ def simulate_el_nino(
             discrete_crossed = float(
                 (stressed_high_mask & (relieved_scores < HIGH_RISK_THRESHOLD_SCORE)).sum()
             )
-            continuous_relief = float(
-                np.maximum(0.0, (stressed_scores - relieved_scores) / HIGH_RISK_THRESHOLD_SCORE)[
+            expected_mora_drop = float(
+                np.maximum(0.0, (stressed_scores - relieved_scores) / 100.0)[
                     stressed_high_mask
                 ].sum()
             )
-            protected_households = int(
-                round(max(discrete_crossed, continuous_relief) * adoption_rate * scale_factor)
+            protected_households = min(
+                projected_high_risk,
+                int(
+                    round(max(discrete_crossed, expected_mora_drop) * adoption_rate * scale_factor)
+                ),
             )
 
     # Breakdown of avoided peak MW by segment (vectorized, zero .iter_rows())
@@ -524,6 +545,7 @@ def simulate_el_nino(
     return {
         "preset": preset,
         "sample_households": suff.height,
+        "sample_high_risk_households": sample_high_risk,
         "sample_avoided_peak_mw": sample_avoided_peak_mw,
         "sample_saved_gwh": sample_saved_gwh,
         "cohort_scale_households": config.cohort_scale_households,

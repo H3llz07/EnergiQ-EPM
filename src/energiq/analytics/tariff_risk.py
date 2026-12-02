@@ -12,7 +12,7 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
-from energiq.features.ami_features import compute_ami_features_until
+from energiq.features.ami_features import compute_ami_features_until, normalize_cycle_date_expr
 
 DEFAULT_TARIFF_COP_PER_KWH = 770.0
 MORA_DAYS_THRESHOLD = 5
@@ -20,7 +20,14 @@ HIGH_RISK_THRESHOLD_PROB = 0.55
 HIGH_RISK_THRESHOLD_SCORE = 55.0
 
 MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
-    {"_bill_ratio", "_bill_trend", "_prior_overdue_norm", "peak_share"}
+    {
+        "_bill_ratio",
+        "_bill_trend",
+        "_prior_overdue_norm",
+        "anomaly_rate",
+        "peak_share",
+        "volatility_cv",
+    }
 )
 
 FEATURE_LABELS_ES: dict[str, str] = {
@@ -213,21 +220,55 @@ def _fit_monotonic_hgb(
     X: np.ndarray,
     y: np.ndarray,
     mono_flags: list[int],
+    groups: np.ndarray | None = None,
 ) -> tuple[HistGradientBoostingClassifier, dict[str, Any]]:
-    """Fit monotonic HistGradientBoostingClassifier + monotone Platt calibration."""
+    """Fit monotonic HistGradientBoostingClassifier with internal OOF Platt calibration."""
     min_leaf = max(4, min(12, X.shape[0] // 8))
-    est = HistGradientBoostingClassifier(
-        max_depth=3,
-        max_iter=60,
-        min_samples_leaf=min_leaf,
-        l2_regularization=2.0,
-        monotonic_cst=mono_flags,
-        random_state=42,
-    )
+    est_params = {
+        "max_depth": 3,
+        "max_iter": 60,
+        "min_samples_leaf": min_leaf,
+        "l2_regularization": 2.0,
+        "monotonic_cst": mono_flags,
+        "random_state": 42,
+    }
+
+    min_class = int(min((y == 1).sum(), (y == 0).sum())) if len(y) > 0 else 0
+    oof_raw = np.zeros(X.shape[0], dtype=np.float64)
+    has_oof = False
+
+    if min_class >= 2 and X.shape[0] >= 9:
+        inner_splits: list[tuple[np.ndarray, np.ndarray]] = []
+        if groups is not None:
+            n_unique_groups = len(set(groups.tolist()))
+            if n_unique_groups >= 3:
+                inner_splits = list(
+                    GroupKFold(n_splits=min(3, n_unique_groups)).split(X, y, groups)
+                )
+        if not inner_splits:
+            n_inner = min(3, min_class)
+            if n_inner >= 2:
+                inner_splits = list(
+                    StratifiedKFold(n_splits=n_inner, shuffle=True, random_state=42).split(X, y)
+                )
+
+        if inner_splits:
+            populated = np.zeros(X.shape[0], dtype=bool)
+            for tr_i, va_i in inner_splits:
+                y_in = y[tr_i]
+                if min((y_in == 1).sum(), (y_in == 0).sum()) < 1:
+                    continue
+                inner_est = HistGradientBoostingClassifier(**est_params)
+                inner_est.fit(X[tr_i], y_in, sample_weight=_balanced_sample_weights(y_in))
+                oof_raw[va_i] = inner_est.decision_function(X[va_i])
+                populated[va_i] = True
+            has_oof = bool(np.all(populated))
+
     sample_w = _balanced_sample_weights(y)
+    est = HistGradientBoostingClassifier(**est_params)
     est.fit(X, y, sample_weight=sample_w)
-    raw_scores = est.decision_function(X)
-    cal_a, cal_b = _fit_monotone_platt(raw_scores, y)
+    raw_for_platt = oof_raw if has_oof else est.decision_function(X)
+    cal_a, cal_b = _fit_monotone_platt(raw_for_platt, y)
     return est, _serialize_hgb_fold(est, cal_a, cal_b)
 
 
@@ -514,16 +555,8 @@ def _prepare_panel_training_df(
     if ami_lf is not None:
         cutoffs = panel.select("household_id", pl.col("billing_period").alias("cycle_date"))
         ami_until = compute_ami_features_until(ami_lf, cutoffs, peak_hours=peak_hours)
-        text = pl.col("billing_period").cast(pl.String).str.strip_chars()
         panel = (
-            panel.with_columns(
-                pl.coalesce(
-                    [
-                        text.str.to_datetime(strict=False),
-                        text.str.to_date("%Y-%m-%d", strict=False).cast(pl.Datetime("us")),
-                    ]
-                ).alias("cycle_date")
-            )
+            panel.with_columns(normalize_cycle_date_expr("billing_period").alias("cycle_date"))
             .join(ami_until, on=["household_id", "cycle_date"], how="left")
             .drop("cycle_date")
         )
@@ -617,10 +650,15 @@ def _build_signed_attributions(
             fname = feature_names[j0]
             val0 = float(row_c[j0])
             direction0 = "increases_risk" if val0 >= 0 else "reduces_risk"
+            label0 = (
+                FEATURE_LABELS_ES.get(fname, fname)
+                if val0 >= 0
+                else PROTECTIVE_LABELS_ES.get(fname, FEATURE_LABELS_ES.get(fname, fname))
+            )
             entries.append(
                 {
                     "feature": fname,
-                    "label": FEATURE_LABELS_ES.get(fname, fname),
+                    "label": label0,
                     "contribution": round(val0, 4),
                     "direction": direction0,
                 }
@@ -818,6 +856,7 @@ def evaluate_supervised_tariff_risk(
             oof_hgb = np.zeros(train_df.height, dtype=np.float64)
             lr_folds: list[dict[str, Any]] = []
             hgb_folds: list[dict[str, Any]] = []
+            hgb_val_splits: list[tuple[np.ndarray, dict[str, Any]]] = []
 
             for train_idx, val_idx in splits:
                 y_tr = y[train_idx]
@@ -835,8 +874,11 @@ def evaluate_supervised_tariff_risk(
                     X[val_idx],
                 )
 
-                _, hgb_fold = _fit_monotonic_hgb(X[train_idx], y_tr, mono_flags)
+                _, hgb_fold = _fit_monotonic_hgb(
+                    X[train_idx], y_tr, mono_flags, groups=groups[train_idx]
+                )
                 hgb_folds.append(hgb_fold)
+                hgb_val_splits.append((val_idx, hgb_fold))
                 oof_hgb[val_idx] = predict_calibrated_probability(
                     {"model_family": "monotonic_hgb", "hgb_folds": [hgb_fold]},
                     X[val_idx],
@@ -845,7 +887,7 @@ def evaluate_supervised_tariff_risk(
             if not lr_folds:
                 lr_folds.append(_fit_monotonic_logistic(X, y, mono_flags, reg_c=0.5))
             if not hgb_folds:
-                _, hgb_single = _fit_monotonic_hgb(X, y, mono_flags)
+                _, hgb_single = _fit_monotonic_hgb(X, y, mono_flags, groups=groups)
                 hgb_folds.append(hgb_single)
 
             oof_lr = np.clip(oof_lr, 0.01, 0.99)
@@ -911,7 +953,16 @@ def evaluate_supervised_tariff_risk(
                 for j in range(len(candidate_features)):
                     X_perm = X.copy()
                     X_perm[:, j] = rng.permutation(X_perm[:, j])
-                    p_perm = predict_calibrated_probability(model_artifact, X_perm)
+                    if hgb_val_splits:
+                        oof_perm = oof_hgb.copy()
+                        for val_idx, hgb_fold in hgb_val_splits:
+                            oof_perm[val_idx] = predict_calibrated_probability(
+                                {"model_family": "monotonic_hgb", "hgb_folds": [hgb_fold]},
+                                X_perm[val_idx],
+                            )
+                        p_perm = np.clip(oof_perm, 0.01, 0.99)
+                    else:
+                        p_perm = predict_calibrated_probability(model_artifact, X_perm)
                     importances.append(max(0.0, float(brier_score_loss(y, p_perm)) - base_brier))
                 ranked_global = sorted(
                     zip(candidate_features, importances, strict=True),
@@ -1086,6 +1137,8 @@ def evaluate_supervised_tariff_risk(
             "open_arrears_count",
             "open_arrears_max_days",
             pl.col("subsidy_share").round(4),
+            pl.col("_bill_trend").fill_null(0.0).round(4).alias("bill_trend"),
+            pl.col("_notifications_norm").fill_null(0.0).round(4).alias("notifications_norm"),
             pl.col("reactive_surcharge_total_cop").round(2),
             "mora_interest_months",
             "tariff_risk_score",

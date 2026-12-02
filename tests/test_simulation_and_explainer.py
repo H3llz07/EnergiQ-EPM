@@ -169,6 +169,8 @@ def test_simulate_el_nino_monotonicity_and_deterministic_ci90():
     )
     assert r1["saved_gwh_ci90"]["lower"] <= r1["cohort_saved_gwh"] <= r1["saved_gwh_ci90"]["upper"]
     assert r1["protected_households_from_mora"] > 0
+    assert r1["sample_high_risk_households"] <= r1["sample_households"]
+    assert 0 <= r1["protected_households_from_mora"] <= r1["projected_high_risk_households"]
 
     # Zero adoption gives zero CI90 and zero protected households
     r_zero = simulate_el_nino(
@@ -289,3 +291,23 @@ def test_simulate_household_actions_monotonic_and_signed_explainer():
     )
     assert "historial de atraso en periodo previo" in exp["explanation"].lower()
     assert "increases_risk" not in exp["explanation"]
+
+
+def test_tariff_risk_monotonic_anomaly_and_hgb_oof_platt() -> None:
+    import numpy as np
+
+    from energiq.analytics.tariff_risk import (
+        MONOTONIC_INCREASING_FEATURES,
+        _fit_monotonic_hgb,
+    )
+
+    assert "anomaly_rate" in MONOTONIC_INCREASING_FEATURES
+    assert "volatility_cv" in MONOTONIC_INCREASING_FEATURES
+
+    rng = np.random.default_rng(7)
+    X = rng.normal(0.0, 1.0, size=(36, 4))
+    y = (X[:, 0] + 0.5 * X[:, 1] > 0.0).astype(np.int64)
+    groups = np.repeat(np.arange(6), 6)
+    _, hgb_fold = _fit_monotonic_hgb(X, y, [1, 1, 0, 0], groups=groups)
+    assert hgb_fold["calibrator_a"] < 0.0
+    assert len(hgb_fold["trees"]) > 0

@@ -480,6 +480,17 @@
             "title": "Sample Avoided Peak Mw",
             "type": "number"
           },
+          "sample_high_risk_households": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample High Risk Households"
+          },
           "sample_households": {
             "default": 0,
             "title": "Sample Households",

@@ -58,6 +58,8 @@ def _build_correlation_copy(
     var_y_label: str,
     rho: float,
     p_value: float | None,
+    q_value: float | None,
+    sample_n: int,
     strength: str,
     direction: str,
     has_data: bool,
@@ -81,26 +83,39 @@ def _build_correlation_copy(
         )
 
     abs_rho = abs(rho)
-    is_significant = p_value < 0.05
+    is_nominal_sig = p_value < 0.05
+    is_fdr_sig = q_value is not None and q_value < 0.10
+    q_text = f", q = {q_value:.3f} BH-FDR" if q_value is not None else ""
+
     if key == "peak_vs_ice":
         structural_note = (
             " Nota metodológica: existe dependencia estructural porque curva_punta "
             "aporta 35% del peso base del ICE."
         )
-        if not is_significant:
+        if not is_nominal_sig:
             return (
                 f"Asociación no significativa entre consumo en punta e ICE (ρ = {rho:.2f})",
                 (
-                    f"La tendencia observada (p = {p_value:.3f}) no alcanza significancia "
+                    f"La tendencia observada (p = {p_value:.3f}{q_text}) no alcanza significancia "
                     "estadística en la cohorte actual." + structural_note
                 ),
             )
         if rho <= -0.15:
+            if not is_fdr_sig:
+                return (
+                    f"Tendencia nominal inversa entre consumo en punta e ICE (ρ = {rho:.2f})",
+                    (
+                        f"Se observa una tendencia {strength} inversa nominal (p = {p_value:.3f}), "
+                        f"pero no supera el ajuste por pruebas múltiples ({q_text.lstrip(', ')}) "
+                        f"con n = {sample_n}." + structural_note
+                    ),
+                )
             return (
                 f"Mayor consumo en punta reduce el ICE (ρ = {rho:.2f})",
                 (
                     f"Se observa una relación {strength} inversa: concentrar energía entre "
-                    "18:00 y 21:00 penaliza el desempeño relativo frente a pares." + structural_note
+                    f"18:00 y 21:00 penaliza el desempeño relativo frente a pares "
+                    f"(p = {p_value:.3f}{q_text})." + structural_note
                 ),
             )
         return (
@@ -112,29 +127,51 @@ def _build_correlation_copy(
         )
 
     if key == "size_invariance_kwh_vs_ice":
-        if not is_significant or abs_rho < 0.25:
+        if abs_rho < 0.25:
             return (
                 f"El ICE es independiente del tamaño del hogar (ρ = {rho:.2f})",
                 (
-                    "La ausencia de correlación significativa confirma que el índice evalúa "
-                    "comportamiento horario relativo sin castigar hogares numerosos."
+                    "La ausencia de correlación relevante (|ρ| < 0,25) confirma que el índice "
+                    "evalúa comportamiento horario relativo sin castigar hogares numerosos."
+                ),
+            )
+        if not is_nominal_sig:
+            return (
+                f"Tendencia {strength} no concluyente entre consumo mensual e ICE (ρ = {rho:.2f})",
+                (
+                    f"Con n = {sample_n} y p = {p_value:.3f}{q_text} no se alcanza significancia "
+                    "formal, pero la magnitud observada (|ρ| ≥ 0,25) impide concluir independencia "
+                    "plena; conviene validar en cohortes más amplias con estratificación activa."
                 ),
             )
         return (
             f"Asociación {strength} entre consumo total mensual e ICE (ρ = {rho:.2f})",
             (
-                "Conviene revisar la estratificación por pares y el balance de subíndices "
-                "en cohortes con alta dispersión de kWh."
+                f"Se detecta asociación (p = {p_value:.3f}{q_text}); conviene revisar la "
+                "estratificación por pares y el balance de subíndices en cohortes con alta "
+                "dispersión de kWh."
             ),
         )
 
-    if not is_significant and key != "ice_vs_tariff_risk_separation":
+    if not is_nominal_sig and key != "ice_vs_tariff_risk_separation":
         return (
             f"Asociación no significativa: {var_x_label.lower()} vs. "
             f"{var_y_label.lower()} (ρ = {rho:.2f})",
             (
-                f"La correlación observada (p = {p_value:.3f}) no supera el umbral de "
+                f"La correlación observada (p = {p_value:.3f}{q_text}) no supera el umbral de "
                 "significancia estadística (p < 0.05) en esta cohorte."
+            ),
+        )
+
+    if is_nominal_sig and not is_fdr_sig and key != "ice_vs_tariff_risk_separation":
+        return (
+            (
+                f"Tendencia nominal no confirmada por FDR: {var_x_label.lower()} vs. "
+                f"{var_y_label.lower()} (ρ = {rho:.2f})"
+            ),
+            (
+                f"Aunque p = {p_value:.3f} es menor a 0.05, no sostiene significancia tras "
+                f"corrección Benjamini-Hochberg ({q_text.lstrip(', ')}) con n = {sample_n}."
             ),
         )
 
@@ -483,6 +520,7 @@ def compute_portfolio_correlations(
     sep_rho = 0.0
     cols_set = set(suff.columns)
 
+    raw_entries: list[dict[str, Any]] = []
     for key, category, var_x, var_x_label, var_y, var_y_label in specs:
         if var_x in cols_set and var_y in cols_set:
             x_arr = suff[var_x].cast(pl.Float64).to_numpy()
@@ -494,20 +532,10 @@ def compute_portfolio_correlations(
 
         strength = _classify_strength(abs(rho))
         direction = _classify_direction(rho)
-        headline, interpretation = _build_correlation_copy(
-            key=key,
-            var_x_label=var_x_label,
-            var_y_label=var_y_label,
-            rho=rho,
-            p_value=p_val,
-            strength=strength,
-            direction=direction,
-            has_data=has_data,
-        )
         if key == "ice_vs_tariff_risk_separation":
             sep_rho = rho
 
-        correlations.append(
+        raw_entries.append(
             {
                 "key": key,
                 "category": category,
@@ -522,25 +550,41 @@ def compute_portfolio_correlations(
                 "strength": strength,
                 "direction": direction,
                 "sample_size": sample_n,
-                "headline": headline,
-                "interpretation": interpretation,
+                "_has_data": has_data,
             }
         )
 
-    # Benjamini-Hochberg FDR adjustment across all valid correlation tests
-    valid_indices = [idx for idx, item in enumerate(correlations) if item["p_value"] is not None]
+    # Benjamini-Hochberg FDR adjustment BEFORE generating interpretive copy
+    valid_indices = [idx for idx, item in enumerate(raw_entries) if item["p_value"] is not None]
     m_tests = len(valid_indices)
     if m_tests > 0:
-        ranked = sorted(valid_indices, key=lambda idx: float(correlations[idx]["p_value"]))
+        ranked = sorted(valid_indices, key=lambda idx: float(raw_entries[idx]["p_value"]))
         raw_q = [0.0] * m_tests
         for rank_pos, orig_idx in enumerate(ranked, start=1):
-            p_v = float(correlations[orig_idx]["p_value"])
+            p_v = float(raw_entries[orig_idx]["p_value"])
             raw_q[rank_pos - 1] = min(1.0, p_v * m_tests / rank_pos)
-        # Enforce step-up monotonicity from largest p-value to smallest
         for pos in range(m_tests - 2, -1, -1):
             raw_q[pos] = min(raw_q[pos], raw_q[pos + 1])
         for rank_pos, orig_idx in enumerate(ranked):
-            correlations[orig_idx]["q_value"] = round(raw_q[rank_pos], 6)
+            raw_entries[orig_idx]["q_value"] = round(raw_q[rank_pos], 6)
+
+    for entry in raw_entries:
+        has_data = bool(entry.pop("_has_data"))
+        headline, interpretation = _build_correlation_copy(
+            key=str(entry["key"]),
+            var_x_label=str(entry["var_x_label"]),
+            var_y_label=str(entry["var_y_label"]),
+            rho=float(entry["coefficient"]),
+            p_value=entry["p_value"],
+            q_value=entry["q_value"],
+            sample_n=int(entry["sample_size"]),
+            strength=str(entry["strength"]),
+            direction=str(entry["direction"]),
+            has_data=has_data,
+        )
+        entry["headline"] = headline
+        entry["interpretation"] = interpretation
+        correlations.append(entry)
 
     key_findings = _build_key_findings(
         suff_df=suff,

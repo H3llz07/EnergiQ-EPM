@@ -166,7 +166,13 @@ def test_el_nino_simulate_and_zero_adoption(
     assert base_resp.status_code == 200
     base_data = base_resp.json()
     assert base_data["sample_avoided_peak_mw"] > 0.0
-    assert base_data["protected_households_from_mora"] >= 0
+    assert base_data["sample_high_risk_households"] is not None
+    assert 0 <= base_data["sample_high_risk_households"] <= base_data["sample_households"]
+    assert (
+        0
+        <= base_data["protected_households_from_mora"]
+        <= base_data["projected_high_risk_households"]
+    )
     assert base_data["equivalent_peak_homes"] > 0
     assert len(base_data["segment_contributions"]) >= 1
 

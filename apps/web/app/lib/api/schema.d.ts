@@ -392,6 +392,8 @@ export interface components {
             protected_households_from_mora: number;
             /** Sample Avoided Peak Mw */
             sample_avoided_peak_mw: number;
+            /** Sample High Risk Households */
+            sample_high_risk_households?: number | null;
             /**
              * Sample Households
              * @default 0
