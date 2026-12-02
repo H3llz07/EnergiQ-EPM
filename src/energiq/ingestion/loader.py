@@ -1,7 +1,7 @@
 """Adaptive lazy CSV/Parquet loaders mapped through configs/schema_mapping.yaml."""
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ class RawTablesBundle:
     customers: pl.LazyFrame | None
     notifications: pl.LazyFrame | None
     open_arrears: pl.LazyFrame | None = None
+    billing_status_audit: dict[str, Any] = field(default_factory=dict)
 
 
 def _discover_files(raw_dir: Path, mapping: TableMapping) -> list[Path]:
@@ -208,42 +209,33 @@ def _parse_iso_date(val: Any) -> date | None:
 
 def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
     """Parse EPM serialized concepts list, deduplicating identical repeated entries."""
+    empty_result = {
+        "active_energy_cop": 0.0,
+        "billed_kwh": None,
+        "subsidy_cop": 0.0,
+        "reactive_surcharge_cop": 0.0,
+        "mora_interest_cop": 0.0,
+        "active_unit_cop": None,
+        "tariff_code": "RES_EPM",
+    }
     if not isinstance(raw_concepts, str) or not raw_concepts.strip():
-        return {
-            "active_energy_cop": 0.0,
-            "subsidy_cop": 0.0,
-            "reactive_surcharge_cop": 0.0,
-            "mora_interest_cop": 0.0,
-            "active_unit_cop": None,
-            "tariff_code": "RES_EPM",
-        }
+        return dict(empty_result)
     try:
         parsed = ast.literal_eval(raw_concepts)
     except (ValueError, SyntaxError):
-        return {
-            "active_energy_cop": 0.0,
-            "subsidy_cop": 0.0,
-            "reactive_surcharge_cop": 0.0,
-            "mora_interest_cop": 0.0,
-            "active_unit_cop": None,
-            "tariff_code": "RES_EPM",
-        }
+        return dict(empty_result)
     if not isinstance(parsed, list):
-        return {
-            "active_energy_cop": 0.0,
-            "subsidy_cop": 0.0,
-            "reactive_surcharge_cop": 0.0,
-            "mora_interest_cop": 0.0,
-            "active_unit_cop": None,
-            "tariff_code": "RES_EPM",
-        }
+        return dict(empty_result)
 
     seen: set[tuple[Any, ...]] = set()
     active_energy_cop = 0.0
+    billed_kwh = 0.0
     subsidy_cop = 0.0
     reactive_surcharge_cop = 0.0
     mora_interest_cop = 0.0
     active_units: list[float] = []
+    weighted_unit_num = 0.0
+    weighted_unit_den = 0.0
     tariff_code = "RES_EPM"
 
     for item in parsed:
@@ -278,13 +270,28 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
         elif concept_low in {"energía activa", "energia activa"}:
             if total > 0.0:
                 active_energy_cop += total
+            qty_raw = item.get("quantity")
+            qty = float(qty_raw) if qty_raw is not None else 0.0
+            if qty > 0.0:
+                billed_kwh += qty
             unit_v = item.get("unit_value")
             if unit_v is not None:
-                active_units.append(float(unit_v))
+                unit_val = float(unit_v)
+                active_units.append(unit_val)
+                if qty > 0.0:
+                    weighted_unit_num += unit_val * qty
+                    weighted_unit_den += qty
 
-    active_unit_cop = sum(active_units) / len(active_units) if active_units else None
+    if weighted_unit_den > 0.0:
+        active_unit_cop: float | None = weighted_unit_num / weighted_unit_den
+    elif active_units:
+        active_unit_cop = sum(active_units) / len(active_units)
+    else:
+        active_unit_cop = None
+
     return {
         "active_energy_cop": round(active_energy_cop, 2),
+        "billed_kwh": round(billed_kwh, 3) if billed_kwh > 0.0 else None,
         "subsidy_cop": round(subsidy_cop, 2),
         "reactive_surcharge_cop": round(reactive_surcharge_cop, 2),
         "mora_interest_cop": round(mora_interest_cop, 2),
@@ -293,47 +300,104 @@ def _parse_dedup_epm_concepts(raw_concepts: Any) -> dict[str, Any]:
     }
 
 
-def _normalize_epm_billing_df(df: pl.DataFrame, ref_date: date | None) -> pl.DataFrame:
-    """Normalize raw EPM facturas.csv (exclude Cancelada, dedup concepts, compute maturity/mora)."""
+def _normalize_epm_billing_df(
+    df: pl.DataFrame,
+    ref_date: date | None,
+    *,
+    audit_out: dict[str, Any] | None = None,
+) -> pl.DataFrame:
+    """Normalize raw EPM facturas.csv with hybrid Cancelada rule, dedup concepts, and mora."""
+    out_schema = {
+        "household_id": pl.String,
+        "billing_period": pl.String,
+        "bill_amount_cop": pl.Float64,
+        "billed_kwh": pl.Float64,
+        "tariff_code": pl.String,
+        "subsidy_cop": pl.Float64,
+        "payment_status": pl.String,
+        "days_overdue": pl.Int64,
+        "is_matured": pl.Boolean,
+        "reactive_surcharge_cop": pl.Float64,
+        "mora_interest_cop": pl.Float64,
+        "active_unit_cop": pl.Float64,
+    }
     if df.is_empty():
-        return pl.DataFrame(
-            schema={
-                "household_id": pl.String,
-                "billing_period": pl.String,
-                "bill_amount_cop": pl.Float64,
-                "tariff_code": pl.String,
-                "subsidy_cop": pl.Float64,
-                "payment_status": pl.String,
-                "days_overdue": pl.Int64,
-                "is_matured": pl.Boolean,
-                "reactive_surcharge_cop": pl.Float64,
-                "mora_interest_cop": pl.Float64,
-                "active_unit_cop": pl.Float64,
-            }
-        )
+        if audit_out is not None:
+            audit_out.update(
+                {
+                    "raw_rows": 0,
+                    "retained_rows": 0,
+                    "excluded_rows": 0,
+                    "pagada_rows": 0,
+                    "pendiente_rows": 0,
+                    "cancelada_raw_rows": 0,
+                    "cancelada_unpaid_excluded": 0,
+                    "cancelada_paid_with_sibling_excluded": 0,
+                    "cancelada_paid_retained": 0,
+                    "billing_period_min": None,
+                    "billing_period_max": None,
+                    "effective_ref_date": ref_date.isoformat() if ref_date else None,
+                    "policy": "hybrid_cancelada_v1",
+                }
+            )
+        return pl.DataFrame(schema=out_schema)
+
+    raw_rows_list = list(df.iter_rows(named=True))
+    non_cancelada_months: set[tuple[str, str]] = set()
+    for row in raw_rows_list:
+        raw_state = str(row.get("payment_status") or "").strip().lower()
+        if raw_state != "cancelada":
+            hh = str(row.get("household_id") or "").strip()
+            ym = str(row.get("billing_period") or "").strip()[:7]
+            if hh and ym:
+                non_cancelada_months.add((hh, ym))
+
+    pagada_rows = 0
+    pendiente_rows = 0
+    cancelada_raw_rows = 0
+    cancelada_unpaid_excluded = 0
+    cancelada_paid_with_sibling_excluded = 0
+    cancelada_paid_retained = 0
+    retained_raw_rows: list[tuple[dict[str, Any], str, date | None]] = []
+
+    for row in raw_rows_list:
+        raw_state = str(row.get("payment_status") or "").strip().lower()
+        pay_date = _parse_iso_date(row.get("date_payment"))
+        hh = str(row.get("household_id") or "").strip()
+        ym = str(row.get("billing_period") or "").strip()[:7]
+
+        if raw_state == "cancelada":
+            cancelada_raw_rows += 1
+            if pay_date is None:
+                cancelada_unpaid_excluded += 1
+                continue
+            if (hh, ym) in non_cancelada_months:
+                cancelada_paid_with_sibling_excluded += 1
+                continue
+            cancelada_paid_retained += 1
+        elif raw_state == "pagada":
+            pagada_rows += 1
+        elif raw_state == "pendiente":
+            pendiente_rows += 1
+
+        retained_raw_rows.append((row, raw_state, pay_date))
 
     effective_ref = ref_date
-    if effective_ref is None and "date_payment" in df.columns:
-        parsed_pays = [_parse_iso_date(v) for v in df["date_payment"].to_list()]
-        valid_pays = [d for d in parsed_pays if d is not None]
+    if effective_ref is None:
+        valid_pays = [p for _, _, p in retained_raw_rows if p is not None]
         if valid_pays:
             effective_ref = max(valid_pays)
 
     records: list[dict[str, Any]] = []
-    for row in df.iter_rows(named=True):
-        raw_state = str(row.get("payment_status") or "").strip().lower()
-        if raw_state == "cancelada":
-            continue
-
+    for row, raw_state, pay_date in retained_raw_rows:
         parsed = _parse_dedup_epm_concepts(row.get("concepts"))
         exp_date = _parse_iso_date(row.get("date_expiration"))
-        pay_date = _parse_iso_date(row.get("date_payment"))
         bill_period = str(row.get("billing_period") or "").strip()[:10]
         is_matured = (
             True if (exp_date is None or effective_ref is None) else exp_date <= effective_ref
         )
 
-        if raw_state == "pagada" and pay_date is not None and exp_date is not None:
+        if raw_state in {"pagada", "cancelada"} and pay_date is not None and exp_date is not None:
             days_overdue = max(0, (pay_date - exp_date).days)
         elif (
             raw_state == "pendiente"
@@ -362,6 +426,7 @@ def _normalize_epm_billing_df(df: pl.DataFrame, ref_date: date | None) -> pl.Dat
                 "household_id": str(row.get("household_id") or "").strip(),
                 "billing_period": bill_period,
                 "bill_amount_cop": bill_amount_cop,
+                "billed_kwh": parsed["billed_kwh"],
                 "tariff_code": parsed["tariff_code"],
                 "subsidy_cop": parsed["subsidy_cop"],
                 "payment_status": norm_status,
@@ -373,25 +438,30 @@ def _normalize_epm_billing_df(df: pl.DataFrame, ref_date: date | None) -> pl.Dat
             }
         )
 
-    if not records:
-        return _normalize_epm_billing_df(df.head(0), ref_date=ref_date)
+    periods = [str(r["billing_period"]) for r in records if r["billing_period"]]
+    if audit_out is not None:
+        audit_out.update(
+            {
+                "raw_rows": len(raw_rows_list),
+                "retained_rows": len(records),
+                "excluded_rows": len(raw_rows_list) - len(records),
+                "pagada_rows": pagada_rows,
+                "pendiente_rows": pendiente_rows,
+                "cancelada_raw_rows": cancelada_raw_rows,
+                "cancelada_unpaid_excluded": cancelada_unpaid_excluded,
+                "cancelada_paid_with_sibling_excluded": cancelada_paid_with_sibling_excluded,
+                "cancelada_paid_retained": cancelada_paid_retained,
+                "billing_period_min": min(periods) if periods else None,
+                "billing_period_max": max(periods) if periods else None,
+                "effective_ref_date": effective_ref.isoformat() if effective_ref else None,
+                "policy": "hybrid_cancelada_v1",
+            }
+        )
 
-    return pl.DataFrame(
-        records,
-        schema={
-            "household_id": pl.String,
-            "billing_period": pl.String,
-            "bill_amount_cop": pl.Float64,
-            "tariff_code": pl.String,
-            "subsidy_cop": pl.Float64,
-            "payment_status": pl.String,
-            "days_overdue": pl.Int64,
-            "is_matured": pl.Boolean,
-            "reactive_surcharge_cop": pl.Float64,
-            "mora_interest_cop": pl.Float64,
-            "active_unit_cop": pl.Float64,
-        },
-    ).sort(["household_id", "billing_period"])
+    if not records:
+        return pl.DataFrame(schema=out_schema)
+
+    return pl.DataFrame(records, schema=out_schema).sort(["household_id", "billing_period"])
 
 
 def _load_open_arrears(
@@ -589,6 +659,7 @@ def load_optional_table(
     mapping: TableMapping,
     *,
     billing_ref_date: date | None = None,
+    billing_audit_out: dict[str, Any] | None = None,
 ) -> pl.LazyFrame | None:
     """Load and explicitly cast an optional non-AMI table if present."""
     scanned = _scan_mapped_table(raw_dir, mapping, required_cols=())
@@ -618,8 +689,30 @@ def load_optional_table(
 
     # Raw EPM facturas.csv carries serialized 'concepts' + 'date_expiration' + 'payment_status'
     if "concepts" in present_cols:
-        normalized = _normalize_epm_billing_df(lf.collect(), ref_date=billing_ref_date)
+        normalized = _normalize_epm_billing_df(
+            lf.collect(),
+            ref_date=billing_ref_date,
+            audit_out=billing_audit_out,
+        )
         return normalized.lazy()
+    if billing_audit_out is not None:
+        df_basic = lf.collect()
+        periods = (
+            [str(p) for p in df_basic["billing_period"].drop_nulls().to_list()]
+            if "billing_period" in df_basic.columns
+            else []
+        )
+        billing_audit_out.update(
+            {
+                "raw_rows": df_basic.height,
+                "retained_rows": df_basic.height,
+                "excluded_rows": 0,
+                "billing_period_min": min(periods) if periods else None,
+                "billing_period_max": max(periods) if periods else None,
+                "policy": "passthrough",
+            }
+        )
+        return df_basic.lazy()
     return lf
 
 
@@ -627,7 +720,13 @@ def load_raw_tables(raw_dir: Path, schema_mapping: SchemaMappingConfig) -> RawTa
     """Load required AMI table plus optional billing, customers, notifications, and open arrears."""
     ami = load_ami_table(raw_dir, schema_mapping.ami)
     open_arrears, ref_date = _load_open_arrears(raw_dir, schema_mapping)
-    billing = load_optional_table(raw_dir, schema_mapping.billing, billing_ref_date=ref_date)
+    billing_status_audit: dict[str, Any] = {}
+    billing = load_optional_table(
+        raw_dir,
+        schema_mapping.billing,
+        billing_ref_date=ref_date,
+        billing_audit_out=billing_status_audit,
+    )
     customers = load_optional_table(raw_dir, schema_mapping.customers)
     notifications = load_optional_table(raw_dir, schema_mapping.notifications)
     return RawTablesBundle(
@@ -636,4 +735,5 @@ def load_raw_tables(raw_dir: Path, schema_mapping: SchemaMappingConfig) -> RawTa
         customers=customers,
         notifications=notifications,
         open_arrears=open_arrears,
+        billing_status_audit=billing_status_audit,
     )

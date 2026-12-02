@@ -29,6 +29,7 @@ class SegmentationResult:
     stability_ari: float
     silhouette_rows: list[dict[str, Any]]
     silhouette_sweep: dict[str, float] = field(default_factory=dict)
+    active_k: int = 0
 
 
 def _rule_based_segment(
@@ -104,11 +105,75 @@ def _map_clusters_to_segments(
 
 
 def _build_feature_matrix(suff_df: pl.DataFrame, hourly_profiles: pl.DataFrame) -> np.ndarray:
-    """Build winsorized orthogonal 4-feature matrix scaled with RobustScaler."""
-    del hourly_profiles  # kept in signature for caller compatibility
-    shape_cols = ["peak_share", "night_base_ratio", "volatility_cv", "load_factor"]
+    """Build winsorized orthogonal 6-feature 24h matrix scaled with RobustScaler."""
+    enriched_df = suff_df
+    need_personal = "personal_peak_share" not in enriched_df.columns
+    need_daytime = "daytime_share" not in enriched_df.columns
+    if (need_personal or need_daytime) and not hourly_profiles.is_empty():
+        prof = hourly_profiles
+        if "normalized_share" not in prof.columns:
+            prof = prof.with_columns(
+                pl.col("household_kwh").sum().over("household_id").alias("_csum")
+            ).with_columns(
+                pl.when(pl.col("_csum") > 0.0)
+                .then(pl.col("household_kwh") / pl.col("_csum"))
+                .otherwise(0.0)
+                .alias("normalized_share")
+            )
+        peak_df = (
+            prof.sort(["household_id", "household_kwh", "hour"], descending=[False, True, False])
+            .group_by("household_id", maintain_order=True)
+            .first()
+            .select(
+                pl.col("household_id"),
+                pl.col("hour").cast(pl.Int32).alias("_pk_hr"),
+            )
+        )
+        derived_24h = (
+            prof.join(peak_df, on="household_id", how="left")
+            .group_by("household_id")
+            .agg(
+                pl.col("normalized_share")
+                .filter(((pl.col("hour") - pl.col("_pk_hr")) % 24).is_in([0, 1, 23]))
+                .sum()
+                .fill_null(0.0)
+                .alias("_derived_personal_peak_share"),
+                pl.col("normalized_share")
+                .filter(pl.col("hour").is_between(6, 17))
+                .sum()
+                .fill_null(0.0)
+                .alias("_derived_daytime_share"),
+            )
+        )
+        enriched_df = enriched_df.join(derived_24h, on="household_id", how="left")
+        if need_personal:
+            enriched_df = enriched_df.with_columns(
+                pl.col("_derived_personal_peak_share")
+                .fill_null(pl.col("peak_share"))
+                .alias("personal_peak_share")
+            )
+        if need_daytime:
+            enriched_df = enriched_df.with_columns(
+                pl.col("_derived_daytime_share").fill_null(0.5).alias("daytime_share")
+            )
+    else:
+        if need_personal:
+            enriched_df = enriched_df.with_columns(
+                pl.col("peak_share").fill_null(0.0).alias("personal_peak_share")
+            )
+        if need_daytime:
+            enriched_df = enriched_df.with_columns(pl.lit(0.5).alias("daytime_share"))
+
+    shape_cols = [
+        "peak_share",
+        "personal_peak_share",
+        "daytime_share",
+        "night_base_ratio",
+        "volatility_cv",
+        "load_factor",
+    ]
     shape_mat = np.nan_to_num(
-        suff_df.select(shape_cols).fill_null(0.0).to_numpy().astype(np.float64),
+        enriched_df.select(shape_cols).fill_null(0.0).to_numpy().astype(np.float64),
         nan=0.0,
     )
     if shape_mat.shape[0] >= 6:
@@ -146,13 +211,16 @@ def segment_households(
     silhouette_sweep: dict[str, float] = {}
     global_sil = 0.0
     stability_ari = 1.0
+    active_k = 0
 
     if n_suff == 0:
+        active_k = 0
         seg_suff = suff_df.with_columns(
             pl.lit("", dtype=pl.String).alias("segment"),
             pl.lit("", dtype=pl.String).alias("segment_label"),
         )
     elif n_suff < 4:
+        active_k = 1
         # Small cohorts (<4 sufficient homes) use transparent deterministic rules
         seg_keys = [
             _rule_based_segment(
@@ -213,6 +281,8 @@ def segment_households(
             raw_labels = KMeans(
                 n_clusters=effective_k, random_state=random_state, n_init=10
             ).fit_predict(matrix)
+
+        active_k = int(effective_k)
 
         ari_scores: list[float] = []
         for seed in STABILITY_SEEDS:
@@ -292,4 +362,5 @@ def segment_households(
         stability_ari=round(stability_ari, 4),
         silhouette_rows=silhouette_rows,
         silhouette_sweep=silhouette_sweep,
+        active_k=active_k if active_k > 0 else len(silhouette_rows),
     )
