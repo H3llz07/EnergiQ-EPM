@@ -21,7 +21,7 @@ import { apiClient, type DataStatusResponse } from "~/lib/api/client";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
-  { rel: "icon", type: "image/png", href: "/favicon.png" },
+  { rel: "icon", href: "/favicon.ico", sizes: "any" },
 ];
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<{
