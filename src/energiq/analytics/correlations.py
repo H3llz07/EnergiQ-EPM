@@ -427,7 +427,7 @@ def _build_key_findings(
             "dimension": "mora_riesgo",
             "headline": f"Ejes ICE y Riesgo Tarifario auditados por separado (ρ = {sep_rho:.2f})",
             "detail": (
-                "El índice de comportamiento eléctrico (ICE) y la exposición tarifaria "
+                "El índice de comportamiento energético (ICE) y la exposición tarifaria "
                 "se calculan en ejes independientes para evitar sesgos socioeconómicos."
             ),
             "metric_label": "Spearman ICE vs. Riesgo",

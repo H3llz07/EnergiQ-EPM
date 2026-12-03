@@ -11,12 +11,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { m } from "motion/react";
-import { SPRING_SNAPPY } from "~/lib/motion";
+import { SPRING_SNAPPY, shouldAnimateCharts } from "~/lib/motion";
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -174,6 +176,17 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
   const externalReferences = status.external_references ?? [];
   const correlations = useMemo(() => status.correlations ?? [], [status.correlations]);
   const keyFindings = status.key_findings ?? [];
+  const coherencePct =
+    status.avg_nilm_coherence !== null && status.avg_nilm_coherence !== undefined
+      ? Math.min(100, Math.max(0, status.avg_nilm_coherence * 100))
+      : null;
+  const coherenceRingData = useMemo(
+    () => [
+      { name: "Coherencia", value: coherencePct ?? 0 },
+      { name: "Restante", value: 100 - (coherencePct ?? 0) },
+    ],
+    [coherencePct],
+  );
   const filteredCorrelations = useMemo(() => {
     const activeCat =
       !hasNotifications && selectedCategory === "notificaciones" ? "all" : selectedCategory;
@@ -431,20 +444,44 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-border-epm bg-canvas p-4 space-y-2">
-                      <p className="text-3xl font-extrabold text-epm-primary tabular-nums">
-                        {status.avg_nilm_coherence !== null &&
-                        status.avg_nilm_coherence !== undefined
-                          ? `${formatDec1(status.avg_nilm_coherence * 100)}%`
-                          : "N/D"}
-                      </p>
-                      <div className="h-2.5 w-full rounded-full bg-border-epm overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-epm-primary"
-                          style={{
-                            width: `${Math.min(100, Math.max(0, (status.avg_nilm_coherence ?? 0) * 100))}%`,
-                          }}
-                        />
+                    <div className="rounded-xl border border-border-epm bg-canvas p-4 flex flex-col items-center text-center gap-2">
+                      <div
+                        className="h-[176px] w-[176px] mx-auto relative"
+                        role="img"
+                        aria-label={
+                          coherencePct !== null
+                            ? `Coherencia NILM promedio: ${formatDec1(coherencePct)}%`
+                            : "Coherencia NILM promedio no disponible"
+                        }
+                      >
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={coherenceRingData}
+                              dataKey="value"
+                              cx="50%"
+                              cy="50%"
+                              startAngle={90}
+                              endAngle={-270}
+                              innerRadius={56}
+                              outerRadius={74}
+                              stroke="none"
+                              cornerRadius={8}
+                              isAnimationActive={shouldAnimateCharts()}
+                            >
+                              <Cell fill="#007934" />
+                              <Cell fill="#DCE4E0" />
+                            </Pie>
+                          </PieChart>
+                        </ResponsiveContainer>
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                          <span className="text-3xl font-extrabold text-epm-primary tabular-nums leading-none">
+                            {coherencePct !== null ? `${formatDec1(coherencePct)}%` : "N/D"}
+                          </span>
+                          <span className="text-[11px] font-medium text-ink-muted mt-1">
+                            Coherencia L1
+                          </span>
+                        </div>
                       </div>
                       <p className="text-[11px] text-ink-muted">
                         Escala 0–100%: mide fidelidad estructural de la descomposición horaria sin
@@ -468,311 +505,6 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                     </ul>
                   </section>
 
-                  <section className="lg:col-span-12 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-epm pb-3">
-                      <div>
-                        <h2 className="text-base font-bold text-ink">
-                          Auditoría de Facturación y Homologación (Facturas ↔ AMI)
-                        </h2>
-                        <p className="text-xs text-ink-muted mt-0.5">
-                          Política híbrida de estados &laquo;Cancelada&raquo;, definición de mora
-                          (&gt; 5 días) y conciliación energética contra lecturas horarias AMI.
-                        </p>
-                      </div>
-                      {typeof billingAudit.policy === "string" && billingAudit.policy.length > 0 && (
-                        <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2.5 py-1 text-[11px] font-semibold text-epm-deep">
-                          {billingAudit.policy}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid md:grid-cols-2 gap-4 text-xs">
-                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
-                        <p className="font-bold text-ink">Regla híbrida «Cancelada» y mora</p>
-                        {Object.keys(billingAudit).length > 0 ? (
-                          <ul className="space-y-1.5 text-ink-muted">
-                            <li className="flex justify-between gap-2">
-                              <span>Facturas retenidas / crudas</span>
-                              <strong className="text-ink">
-                                {formatInt(Number(billingAudit.retained_rows ?? 0))} /{" "}
-                                {formatInt(Number(billingAudit.raw_rows ?? 0))}
-                              </strong>
-                            </li>
-                            <li className="flex justify-between gap-2">
-                              <span>Cancelada sin pago (hermanas)</span>
-                              <strong className="text-ink">
-                                {formatInt(Number(billingAudit.cancelada_unpaid_excluded ?? 0))}{" "}
-                                excluidas sin pago
-                              </strong>
-                            </li>
-                            <li className="flex justify-between gap-2">
-                              <span>Cancelada pagadas con hermana / retenidas</span>
-                              <strong className="text-ink">
-                                {formatInt(
-                                  Number(billingAudit.cancelada_paid_with_sibling_excluded ?? 0),
-                                )}{" "}
-                                excluidas ·{" "}
-                                {formatInt(Number(billingAudit.cancelada_paid_retained ?? 0))}{" "}
-                                retenidas
-                              </strong>
-                            </li>
-                          </ul>
-                        ) : (
-                          <p className="text-ink-muted">
-                            Sin desglose crudo de facturas disponible en esta corrida.
-                          </p>
-                        )}
-                        {paymentModel?.target_definition && (
-                          <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
-                            <strong>Definición mora:</strong> {paymentModel.target_definition}
-                          </p>
-                        )}
-                        {paymentModel?.mora_cop_at_risk != null &&
-                          paymentModel.mora_cop_at_risk > 0 && (
-                            <p className="text-[11px] text-risk-high font-semibold">
-                              Cartera en riesgo estimada:{" "}
-                              {formatCop(paymentModel.mora_cop_at_risk)}
-                            </p>
-                          )}
-                      </div>
-
-                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
-                        <p className="font-bold text-ink">
-                          Conciliación kWh facturados vs. medidor AMI
-                        </p>
-                        {billingReconciliation ? (
-                          <>
-                            <ul className="space-y-1.5 text-ink-muted">
-                              <li className="flex justify-between gap-2">
-                                <span>Ciclos comparados</span>
-                                <strong className="text-ink">
-                                  {formatInt(billingReconciliation.cycles_compared)}
-                                </strong>
-                              </li>
-                              <li className="flex justify-between gap-2">
-                                <span>Razón mediana (P25–P75)</span>
-                                <strong className="text-epm-primary">
-                                  {billingReconciliation.median_ratio != null
-                                    ? formatDec2(billingReconciliation.median_ratio)
-                                    : "N/D"}{" "}
-                                  (
-                                  {billingReconciliation.p25_ratio != null
-                                    ? formatDec2(billingReconciliation.p25_ratio)
-                                    : "—"}
-                                  –
-                                  {billingReconciliation.p75_ratio != null
-                                    ? formatDec2(billingReconciliation.p75_ratio)
-                                    : "—"}
-                                  )
-                                </strong>
-                              </li>
-                              <li className="flex justify-between gap-2">
-                                <span>Diferencia absoluta media</span>
-                                <strong className="text-ink">
-                                  {billingReconciliation.mean_abs_diff_pct != null
-                                    ? `${formatDec1(billingReconciliation.mean_abs_diff_pct)}%`
-                                    : "N/D"}
-                                </strong>
-                              </li>
-                            </ul>
-                            {billingReconciliation.note && (
-                              <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
-                                {billingReconciliation.note}
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <p className="text-ink-muted">
-                            Sin ciclos conciliados disponibles en esta corrida.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              ),
-            },
-            {
-              id: "correlaciones",
-              label: "Correlaciones y Hallazgos",
-              badge: String(correlations.length),
-              content: (
-                <div className="space-y-5">
-                  {keyFindings.length > 0 && (
-                    <section
-                      aria-label="Hallazgos clave de auditoría"
-                      className="grid md:grid-cols-3 gap-4"
-                    >
-                      {keyFindings.map((finding) => (
-                        <article
-                          key={finding.key}
-                          className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-2 shadow-[var(--shadow-card)]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-epm-tint border border-[#CBE5D6] px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep">
-                              <Sparkles className="size-3" aria-hidden="true" />
-                              {DIMENSION_LABELS[finding.dimension] ?? finding.dimension}
-                            </span>
-                            <span className="text-sm font-bold text-epm-primary tabular-nums">
-                              {finding.metric_value}
-                            </span>
-                          </div>
-                          <h3 className="text-sm font-bold text-ink leading-snug">
-                            {finding.headline}
-                          </h3>
-                          <p className="text-xs text-ink-muted leading-relaxed">{finding.detail}</p>
-                        </article>
-                      ))}
-                    </section>
-                  )}
-
-                  <section className="rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-epm pb-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <GitCompareArrows className="size-4 text-epm-deep" aria-hidden="true" />
-                          <h2 className="text-base font-bold text-ink">
-                            Correlaciones estadísticas y lectura ejecutiva (Spearman &rho;)
-                          </h2>
-                        </div>
-                        <p className="text-xs text-ink-muted mt-1">
-                          Evaluación no paramétrica sobre hogares suficientes para validar invarianza
-                          de tamaño, señales NILM
-                          {hasNotifications ? ", notificaciones" : ""} y riesgo de pago.
-                        </p>
-                      </div>
-
-                      <div
-                        role="group"
-                        aria-label="Filtrar correlaciones por eje"
-                        className="flex flex-wrap gap-1.5"
-                      >
-                        {visibleCorrelationCategories.map((cat) => {
-                          const pressed = selectedCategory === cat.id;
-                          return (
-                            <button
-                              key={cat.id}
-                              type="button"
-                              aria-pressed={pressed}
-                              onClick={() => setSelectedCategory(cat.id)}
-                              className={`relative rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
-                                pressed
-                                  ? "text-white border-transparent"
-                                  : "bg-canvas text-ink-muted border-border-epm hover:text-ink hover:bg-subtle"
-                              }`}
-                            >
-                              {pressed && (
-                                <m.span
-                                  layoutId="epm-audit-filter-pill"
-                                  transition={SPRING_SNAPPY}
-                                  aria-hidden="true"
-                                  className="absolute inset-0 rounded-full bg-epm-deep"
-                                />
-                              )}
-                              <span className="relative z-10">{cat.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {filteredCorrelations.length === 0 ? (
-                      <div className="rounded-xl border border-border-epm bg-canvas p-5 text-center space-y-1">
-                        <p className="text-sm font-semibold text-ink">
-                          Sin correlaciones disponibles en esta vista
-                        </p>
-                        <p className="text-xs text-ink-muted">
-                          Ejecuta el pipeline para calcular las correlaciones de Spearman sobre la
-                          cohorte suficiente.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="grid md:grid-cols-2 gap-4">
-                        {filteredCorrelations.map((item) => {
-                          const badge = STRENGTH_BADGES[item.strength] ?? STRENGTH_BADGES.nula;
-                          const magnitudePct = Math.min(50, Math.abs(item.coefficient) * 50);
-                          const isPositive = item.coefficient >= 0;
-                          const pLabel =
-                            item.p_value === null || item.p_value === undefined
-                              ? "p: N/D"
-                              : item.p_value < 0.001
-                                ? "p < 0,001"
-                                : `p = ${formatDec3(item.p_value)}`;
-                          const qLabel =
-                            item.q_value === null || item.q_value === undefined
-                              ? null
-                              : item.q_value < 0.001
-                                ? "q < 0,001"
-                                : `q = ${formatDec3(item.q_value)}`;
-
-                          return (
-                            <article
-                              key={item.key}
-                              className="rounded-xl border border-border-epm bg-canvas/60 p-4 space-y-3"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <h3 className="text-sm font-bold text-ink leading-snug">
-                                  {item.headline}
-                                </h3>
-                                <span
-                                  className={`shrink-0 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
-                                >
-                                  {badge.label}
-                                </span>
-                              </div>
-
-                              <p className="text-xs text-ink-muted leading-relaxed">
-                                {item.interpretation}
-                              </p>
-
-                              <div className="space-y-1.5 pt-1">
-                                <div className="flex items-center justify-between text-[11px] text-ink-muted">
-                                  <span>
-                                    {item.var_x_label} vs. {item.var_y_label}
-                                  </span>
-                                  <span className="font-bold text-ink tabular-nums">
-                                    &rho; = {formatDec3(item.coefficient)}
-                                  </span>
-                                </div>
-
-                                <div
-                                  className="relative h-2 w-full rounded-full bg-subtle overflow-hidden"
-                                  aria-hidden="true"
-                                >
-                                  <div className="absolute left-1/2 top-0 bottom-0 w-px bg-border-epm" />
-                                  <div
-                                    className={`absolute top-0 bottom-0 rounded-full ${
-                                      isPositive ? "bg-epm-primary" : "bg-risk-medium"
-                                    }`}
-                                    style={{
-                                      left: isPositive ? "50%" : `${50 - magnitudePct}%`,
-                                      width: `${Math.max(2, magnitudePct)}%`,
-                                    }}
-                                  />
-                                </div>
-
-                                <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
-                                  <span>
-                                    {pLabel}
-                                    {qLabel ? ` · ${qLabel} (BH-FDR)` : ""}
-                                  </span>
-                                  <span>n = {formatInt(item.sample_size)} hogares</span>
-                                </div>
-                              </div>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                </div>
-              ),
-            },
-            {
-              id: "sensibilidad",
-              label: "Sensibilidad y Silhouette",
-              content: (
-                <div className="grid lg:grid-cols-12 gap-5 items-stretch">
                   <section className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface shadow-[var(--shadow-card)] overflow-hidden flex flex-col justify-between">
                     <div className="p-5 border-b border-border-epm flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -941,6 +673,309 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                             </Bar>
                           </BarChart>
                         </ResponsiveContainer>
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="lg:col-span-12 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-epm pb-3">
+                      <div>
+                        <h2 className="text-base font-bold text-ink">
+                          Auditoría de Facturación y Homologación (Facturas ↔ AMI)
+                        </h2>
+                        <p className="text-xs text-ink-muted mt-0.5">
+                          Política híbrida de estados &laquo;Cancelada&raquo;, definición de mora
+                          (&gt; 5 días) y conciliación energética contra lecturas horarias AMI.
+                        </p>
+                      </div>
+                      {typeof billingAudit.policy === "string" && billingAudit.policy.length > 0 && (
+                        <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2.5 py-1 text-[11px] font-semibold text-epm-deep">
+                          {billingAudit.policy}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4 text-xs">
+                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
+                        <p className="font-bold text-ink">Regla híbrida «Cancelada» y mora</p>
+                        {Object.keys(billingAudit).length > 0 ? (
+                          <ul className="space-y-1.5 text-ink-muted">
+                            <li className="flex justify-between gap-2">
+                              <span>Facturas retenidas / crudas</span>
+                              <strong className="text-ink">
+                                {formatInt(Number(billingAudit.retained_rows ?? 0))} /{" "}
+                                {formatInt(Number(billingAudit.raw_rows ?? 0))}
+                              </strong>
+                            </li>
+                            <li className="flex justify-between gap-2">
+                              <span>Cancelada sin pago (hermanas)</span>
+                              <strong className="text-ink">
+                                {formatInt(Number(billingAudit.cancelada_unpaid_excluded ?? 0))}{" "}
+                                excluidas sin pago
+                              </strong>
+                            </li>
+                            <li className="flex justify-between gap-2">
+                              <span>Cancelada pagadas con hermana / retenidas</span>
+                              <strong className="text-ink">
+                                {formatInt(
+                                  Number(billingAudit.cancelada_paid_with_sibling_excluded ?? 0),
+                                )}{" "}
+                                excluidas ·{" "}
+                                {formatInt(Number(billingAudit.cancelada_paid_retained ?? 0))}{" "}
+                                retenidas
+                              </strong>
+                            </li>
+                          </ul>
+                        ) : (
+                          <p className="text-ink-muted">
+                            Sin desglose crudo de facturas disponible en esta corrida.
+                          </p>
+                        )}
+                        {paymentModel?.target_definition && (
+                          <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
+                            <strong>Definición mora:</strong> {paymentModel.target_definition}
+                          </p>
+                        )}
+                        {paymentModel?.mora_cop_at_risk != null &&
+                          paymentModel.mora_cop_at_risk > 0 && (
+                            <p className="text-[11px] text-risk-high font-semibold">
+                              Cartera en riesgo estimada:{" "}
+                              {formatCop(paymentModel.mora_cop_at_risk)}
+                            </p>
+                          )}
+                      </div>
+
+                      <div className="rounded-xl border border-border-epm bg-canvas/70 p-4 space-y-2 tabular-nums">
+                        <p className="font-bold text-ink">
+                          Conciliación kWh facturados vs. medidor AMI
+                        </p>
+                        {billingReconciliation ? (
+                          <>
+                            <ul className="space-y-1.5 text-ink-muted">
+                              <li className="flex justify-between gap-2">
+                                <span>Ciclos comparados</span>
+                                <strong className="text-ink">
+                                  {formatInt(billingReconciliation.cycles_compared)}
+                                </strong>
+                              </li>
+                              <li className="flex justify-between gap-2">
+                                <span>Razón mediana (P25–P75)</span>
+                                <strong className="text-epm-primary">
+                                  {billingReconciliation.median_ratio != null
+                                    ? formatDec2(billingReconciliation.median_ratio)
+                                    : "N/D"}{" "}
+                                  (
+                                  {billingReconciliation.p25_ratio != null
+                                    ? formatDec2(billingReconciliation.p25_ratio)
+                                    : "—"}
+                                  –
+                                  {billingReconciliation.p75_ratio != null
+                                    ? formatDec2(billingReconciliation.p75_ratio)
+                                    : "—"}
+                                  )
+                                </strong>
+                              </li>
+                              <li className="flex justify-between gap-2">
+                                <span>Diferencia absoluta media</span>
+                                <strong className="text-ink">
+                                  {billingReconciliation.mean_abs_diff_pct != null
+                                    ? `${formatDec1(billingReconciliation.mean_abs_diff_pct)}%`
+                                    : "N/D"}
+                                </strong>
+                              </li>
+                            </ul>
+                            {billingReconciliation.note && (
+                              <p className="pt-2 border-t border-border-epm/70 text-[11px] text-ink-muted">
+                                {billingReconciliation.note}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-ink-muted">
+                            Sin ciclos conciliados disponibles en esta corrida.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              ),
+            },
+            {
+              id: "correlaciones",
+              label: "Correlaciones y Hallazgos",
+              badge: String(correlations.length),
+              content: (
+                <div className="space-y-5">
+                  {keyFindings.length > 0 && (
+                    <section
+                      aria-label="Hallazgos clave de auditoría"
+                      className="grid md:grid-cols-3 gap-4"
+                    >
+                      {keyFindings.map((finding) => (
+                        <article
+                          key={finding.key}
+                          className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-2 shadow-[var(--shadow-card)]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-epm-tint border border-[#CBE5D6] px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep">
+                              <Sparkles className="size-3" aria-hidden="true" />
+                              {DIMENSION_LABELS[finding.dimension] ?? finding.dimension}
+                            </span>
+                            <span className="text-sm font-bold text-epm-primary tabular-nums">
+                              {finding.metric_value}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-ink leading-snug">
+                            {finding.headline}
+                          </h3>
+                          <p className="text-xs text-ink-muted leading-relaxed">
+                            {finding.detail.replace(
+                              /comportamiento eléctrico \(ICE\)/gi,
+                              "comportamiento energético (ICE)",
+                            )}
+                          </p>
+                        </article>
+                      ))}
+                    </section>
+                  )}
+
+                  <section className="rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-epm pb-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <GitCompareArrows className="size-4 text-epm-deep" aria-hidden="true" />
+                          <h2 className="text-base font-bold text-ink">
+                            Correlaciones estadísticas y lectura ejecutiva (Spearman &rho;)
+                          </h2>
+                        </div>
+                        <p className="text-xs text-ink-muted mt-1">
+                          Evaluación no paramétrica sobre hogares suficientes para validar invarianza
+                          de tamaño, señales NILM
+                          {hasNotifications ? ", notificaciones" : ""} y riesgo de pago.
+                        </p>
+                      </div>
+
+                      <div
+                        role="group"
+                        aria-label="Filtrar correlaciones por eje"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {visibleCorrelationCategories.map((cat) => {
+                          const pressed = selectedCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              aria-pressed={pressed}
+                              onClick={() => setSelectedCategory(cat.id)}
+                              className={`relative rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
+                                pressed
+                                  ? "text-white border-transparent"
+                                  : "bg-canvas text-ink-muted border-border-epm hover:text-ink hover:bg-subtle"
+                              }`}
+                            >
+                              {pressed && (
+                                <m.span
+                                  layoutId="epm-audit-filter-pill"
+                                  transition={SPRING_SNAPPY}
+                                  aria-hidden="true"
+                                  className="absolute inset-0 rounded-full bg-epm-deep"
+                                />
+                              )}
+                              <span className="relative z-10">{cat.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {filteredCorrelations.length === 0 ? (
+                      <div className="rounded-xl border border-border-epm bg-canvas p-5 text-center space-y-1">
+                        <p className="text-sm font-semibold text-ink">
+                          Sin correlaciones disponibles en esta vista
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          Ejecuta el pipeline para calcular las correlaciones de Spearman sobre la
+                          cohorte suficiente.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid md:grid-cols-2 gap-4">
+                        {filteredCorrelations.map((item) => {
+                          const badge = STRENGTH_BADGES[item.strength] ?? STRENGTH_BADGES.nula;
+                          const magnitudePct = Math.min(50, Math.abs(item.coefficient) * 50);
+                          const isPositive = item.coefficient >= 0;
+                          const pLabel =
+                            item.p_value === null || item.p_value === undefined
+                              ? "p: N/D"
+                              : item.p_value < 0.001
+                                ? "p < 0,001"
+                                : `p = ${formatDec3(item.p_value)}`;
+                          const qLabel =
+                            item.q_value === null || item.q_value === undefined
+                              ? null
+                              : item.q_value < 0.001
+                                ? "q < 0,001"
+                                : `q = ${formatDec3(item.q_value)}`;
+
+                          return (
+                            <article
+                              key={item.key}
+                              className="rounded-xl border border-border-epm bg-canvas/60 p-4 space-y-3"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="text-sm font-bold text-ink leading-snug">
+                                  {item.headline}
+                                </h3>
+                                <span
+                                  className={`shrink-0 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+
+                              <p className="text-xs text-ink-muted leading-relaxed">
+                                {item.interpretation}
+                              </p>
+
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                                  <span>
+                                    {item.var_x_label} vs. {item.var_y_label}
+                                  </span>
+                                  <span className="font-bold text-ink tabular-nums">
+                                    &rho; = {formatDec3(item.coefficient)}
+                                  </span>
+                                </div>
+
+                                <div
+                                  className="relative h-2 w-full rounded-full bg-subtle overflow-hidden"
+                                  aria-hidden="true"
+                                >
+                                  <div className="absolute left-1/2 top-0 bottom-0 w-px bg-border-epm" />
+                                  <div
+                                    className={`absolute top-0 bottom-0 rounded-full ${
+                                      isPositive ? "bg-epm-primary" : "bg-risk-medium"
+                                    }`}
+                                    style={{
+                                      left: isPositive ? "50%" : `${50 - magnitudePct}%`,
+                                      width: `${Math.max(2, magnitudePct)}%`,
+                                    }}
+                                  />
+                                </div>
+
+                                <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+                                  <span>
+                                    {pLabel}
+                                    {qLabel ? ` · ${qLabel} (BH-FDR)` : ""}
+                                  </span>
+                                  <span>n = {formatInt(item.sample_size)} hogares</span>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
                     )}
                   </section>

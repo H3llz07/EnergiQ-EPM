@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
 import { Link, useNavigation, useSearchParams } from "react-router";
 import { AppShell } from "~/components/AppShell";
 import { RiskBadge } from "~/components/RiskBadge";
@@ -21,17 +31,29 @@ type SortDir = NonNullable<HouseholdsQueryParams["sort_dir"]>;
 type SortOptionValue =
   | "ice_score:asc"
   | "ice_score:desc"
+  | "monthly_kwh:desc"
+  | "monthly_kwh:asc"
   | "potential_saving_cop:desc"
+  | "potential_saving_cop:asc"
   | "tariff_risk_score:desc"
-  | "household_id:asc";
+  | "tariff_risk_score:asc"
+  | "household_id:asc"
+  | "household_id:desc";
 
-const VALID_SORT_OPTIONS: readonly SortOptionValue[] = [
-  "ice_score:asc",
-  "ice_score:desc",
-  "potential_saving_cop:desc",
-  "tariff_risk_score:desc",
-  "household_id:asc",
-];
+const SORT_OPTION_LABELS: Record<SortOptionValue, string> = {
+  "ice_score:asc": "Menor ICE primero",
+  "ice_score:desc": "Mayor ICE primero",
+  "monthly_kwh:desc": "Mayor consumo (kWh)",
+  "monthly_kwh:asc": "Menor consumo (kWh)",
+  "potential_saving_cop:desc": "Mayor ahorro potencial",
+  "potential_saving_cop:asc": "Menor ahorro potencial",
+  "tariff_risk_score:desc": "Mayor riesgo tarifario",
+  "tariff_risk_score:asc": "Menor riesgo tarifario",
+  "household_id:asc": "ID Hogar (A–Z)",
+  "household_id:desc": "ID Hogar (Z–A)",
+};
+
+const VALID_SORT_OPTIONS = Object.keys(SORT_OPTION_LABELS) as SortOptionValue[];
 
 const VALID_SORT_COLS: readonly SortColumn[] = [
   "ice_score",
@@ -211,6 +233,66 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
     }
   };
 
+  const toggleColumnSort = (col: SortColumn, defaultDir: SortDir) => {
+    const nextDir: SortDir =
+      sortBy === col ? (sortDir === "asc" ? "desc" : "asc") : defaultDir;
+    updateParams({ sort_by: col, sort_dir: nextDir });
+  };
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
+    if (search !== "") {
+      chips.push({
+        key: "search",
+        label: `Búsqueda: "${search}"`,
+        onClear: () => {
+          setSearchInput("");
+          updateParams({ search: undefined });
+        },
+      });
+    }
+    if (segment !== "") {
+      const segLabel =
+        SEGMENT_VISUALS[segment as keyof typeof SEGMENT_VISUALS]?.label ?? segment;
+      chips.push({
+        key: "segment",
+        label: `Segmento: ${segLabel}`,
+        onClear: () => updateParams({ segment: undefined }),
+      });
+    }
+    if (minIce !== undefined || maxIce !== undefined) {
+      chips.push({
+        key: "ice",
+        label: `ICE: ${minIce ?? 0}–${maxIce ?? 100}`,
+        onClear: () => updateParams({ min_ice: undefined, max_ice: undefined }),
+      });
+    }
+    if (riskLevel !== "") {
+      const riskLabels: Record<RiskLevel, string> = {
+        alto: "Alto",
+        medio: "Medio",
+        bajo: "Bajo",
+      };
+      chips.push({
+        key: "risk",
+        label: `Riesgo: ${riskLabels[riskLevel]}`,
+        onClear: () => updateParams({ risk_level: undefined }),
+      });
+    }
+    return chips;
+  }, [search, segment, minIce, maxIce, riskLevel, updateParams]);
+
+  const renderSortIcon = (col: SortColumn) => {
+    if (sortBy !== col) {
+      return <ArrowUpDown className="size-3.5 text-ink-muted/70 shrink-0" aria-hidden="true" />;
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="size-3.5 text-epm-primary shrink-0" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="size-3.5 text-epm-primary shrink-0" aria-hidden="true" />
+    );
+  };
+
   return (
     <AppShell
       title="Cartera Prioritaria de Hogares"
@@ -312,26 +394,40 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
               }}
               className="w-full px-3 py-2 rounded-xl border border-border-epm bg-canvas text-base sm:text-sm text-ink focus:bg-surface"
             >
-              <option value="ice_score:asc">Menor ICE primero</option>
-              <option value="ice_score:desc">Mayor ICE primero</option>
-              <option value="potential_saving_cop:desc">Mayor ahorro COP</option>
-              <option value="tariff_risk_score:desc">Riesgo tarifario alto</option>
-              <option value="household_id:asc">ID Hogar (A–Z)</option>
+              {VALID_SORT_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {SORT_OPTION_LABELS[opt]}
+                </option>
+              ))}
             </select>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-epm text-xs text-ink-muted">
-          <p className="tabular-nums">
-            {isFetching ? (
-              "Actualizando resultados…"
-            ) : (
-              <>
-                Coincidencias encontradas: <strong className="text-ink">{formatInt(total)}</strong>{" "}
-                hogares
-              </>
-            )}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="tabular-nums">
+              {isFetching ? (
+                "Actualizando resultados…"
+              ) : (
+                <>
+                  Coincidencias encontradas: <strong className="text-ink">{formatInt(total)}</strong>{" "}
+                  hogares
+                </>
+              )}
+            </p>
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onClear}
+                aria-label={`Quitar filtro ${chip.label}`}
+                className="inline-flex items-center gap-1 rounded-full border border-[#CBE5D6] bg-epm-tint/70 px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep hover:bg-epm-tint transition-colors"
+              >
+                <span>{chip.label}</span>
+                <X className="size-3 shrink-0" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
           {hasActiveFilters && (
             <button
               type="button"
@@ -343,6 +439,9 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
             </button>
           )}
         </div>
+        <p role="status" className="visually-hidden">
+          {`Ordenado por ${SORT_OPTION_LABELS[sortCombined]}, ${formatInt(total)} hogares`}
+        </p>
       </section>
 
       <section
@@ -385,23 +484,113 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                 </caption>
                 <thead>
                   <tr className="bg-subtle/80 border-b border-border-epm text-xs font-semibold text-ink-muted">
-                    <th scope="col" className="py-2.5 ps-4 pe-2.5 text-start">
-                      ID Hogar
+                    <th
+                      scope="col"
+                      aria-sort={
+                        sortBy === "household_id"
+                          ? sortDir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : undefined
+                      }
+                      className="text-start"
+                    >
+                      <button
+                        type="button"
+                        aria-description="Ordenable"
+                        onClick={() => toggleColumnSort("household_id", "asc")}
+                        className="w-full min-h-6 py-2.5 ps-4 pe-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <span>ID Hogar</span>
+                        {renderSortIcon("household_id")}
+                      </button>
                     </th>
                     <th scope="col" className="py-2.5 px-2.5 text-start">
                       Segmento
                     </th>
-                    <th scope="col" className="py-2.5 px-2.5 text-start">
-                      ICE (0–100)
+                    <th
+                      scope="col"
+                      aria-sort={
+                        sortBy === "ice_score"
+                          ? sortDir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : undefined
+                      }
+                      className="text-start"
+                    >
+                      <button
+                        type="button"
+                        aria-description="Ordenable"
+                        onClick={() => toggleColumnSort("ice_score", "asc")}
+                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <span>ICE (0–100)</span>
+                        {renderSortIcon("ice_score")}
+                      </button>
                     </th>
-                    <th scope="col" className="py-2.5 px-2.5 text-start">
-                      Riesgo Tarifario
+                    <th
+                      scope="col"
+                      aria-sort={
+                        sortBy === "tariff_risk_score"
+                          ? sortDir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : undefined
+                      }
+                      className="text-start"
+                    >
+                      <button
+                        type="button"
+                        aria-description="Ordenable"
+                        onClick={() => toggleColumnSort("tariff_risk_score", "desc")}
+                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <span>Riesgo Tarifario</span>
+                        {renderSortIcon("tariff_risk_score")}
+                      </button>
                     </th>
-                    <th scope="col" className="py-2.5 px-2.5 text-end">
-                      Consumo
+                    <th
+                      scope="col"
+                      aria-sort={
+                        sortBy === "monthly_kwh"
+                          ? sortDir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : undefined
+                      }
+                      className="text-end"
+                    >
+                      <button
+                        type="button"
+                        aria-description="Ordenable"
+                        onClick={() => toggleColumnSort("monthly_kwh", "desc")}
+                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center justify-end gap-1.5 text-end font-semibold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        {renderSortIcon("monthly_kwh")}
+                        <span>Consumo</span>
+                      </button>
                     </th>
-                    <th scope="col" className="py-2.5 px-2.5 text-end">
-                      Ahorro potencial
+                    <th
+                      scope="col"
+                      aria-sort={
+                        sortBy === "potential_saving_cop"
+                          ? sortDir === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : undefined
+                      }
+                      className="text-end"
+                    >
+                      <button
+                        type="button"
+                        aria-description="Ordenable"
+                        onClick={() => toggleColumnSort("potential_saving_cop", "desc")}
+                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center justify-end gap-1.5 text-end font-semibold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        {renderSortIcon("potential_saving_cop")}
+                        <span>Ahorro potencial</span>
+                      </button>
                     </th>
                     <th scope="col" className="py-2.5 ps-2.5 pe-4 text-end">
                       Acción
