@@ -148,13 +148,15 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
     expect(dialog).toHaveClass("no-print");
     expect(dialog).not.toHaveClass("epm-iris-mask");
     expect(dialog.style.maskImage).toBe("");
-    expect(within(dialog).getByText(/Grupo EPM · Red AMI Activa/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("Grupo EPM")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Red AMI Activa/i)).not.toBeInTheDocument();
     const brandHeading = within(dialog).getByText(
       (_, node) => node?.tagName === "P" && node?.textContent === "EnergiQ",
     );
     expect(brandHeading).toHaveClass("leading-[1.16]");
     expect(brandHeading.parentElement).not.toHaveClass("overflow-hidden");
-    expect(within(dialog).getByText(/Del Medidor a la Acción · 100% Local/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("Del Medidor a la Acción")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/100% Local/i)).not.toBeInTheDocument();
     const svg = dialog.querySelector("svg[viewBox='0 0 600 336']");
     expect(svg).not.toBeNull();
     expect(svg?.querySelectorAll("path").length).toBe(3);
@@ -284,10 +286,10 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
     expect(within(drawer).getByRole("heading", { name: /BH-FDR/i })).toBeInTheDocument();
   });
 
-  it("BrandLogo renders official Grupo EPM lockup by default and compact EnergiQ emblem when collapsed", () => {
+  it("BrandLogo renders official EPM lockup by default and compact EnergiQ emblem when collapsed", () => {
     const { container, rerender } = render(<BrandLogo />);
     expect(
-      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
+      container.querySelector("svg[viewBox='0 0 94 41.578']"),
     ).not.toBeNull();
     expect(
       screen.getByText((_, node) => node?.tagName === "SPAN" && node?.textContent === "EnergiQ"),
@@ -296,12 +298,12 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
 
     rerender(<BrandLogo size="sm" />);
     expect(
-      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
-    ).toHaveClass("h-[15px]");
+      container.querySelector("svg[viewBox='0 0 94 41.578']"),
+    ).toHaveClass("h-[25px]");
 
     rerender(<BrandLogo compact />);
     expect(
-      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
+      container.querySelector("svg[viewBox='0 0 94 41.578']"),
     ).toBeNull();
     expect(container.querySelector("svg[viewBox='0 0 32 32']")).not.toBeNull();
     expect(screen.queryByText("Del Medidor a la Acción")).not.toBeInTheDocument();
