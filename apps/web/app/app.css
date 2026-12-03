@@ -236,25 +236,54 @@ dialog.epm-modal[open]::backdrop {
   position: relative;
 }
 
-/* Circular iris reveal mask for EnergyGridIntro (Proposal C) */
-@property --iris-r {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
+/* SVG center transform helpers and keyframes for EnergyGridIntro (Proposal C) */
+.epm-svg-origin-center {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
-.epm-iris-mask {
-  --iris-r: 0%;
-  -webkit-mask-image: radial-gradient(
-    circle at 50% 50%,
-    transparent var(--iris-r),
-    black calc(var(--iris-r) + 8%)
-  );
-  mask-image: radial-gradient(
-    circle at 50% 50%,
-    transparent var(--iris-r),
-    black calc(var(--iris-r) + 8%)
-  );
+@keyframes epm-intro-halo {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.35);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+}
+
+@keyframes epm-intro-node {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes epm-iris-shock {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: scale(26);
+    opacity: 0;
+  }
 }
 
 @keyframes epm-view-enter {

@@ -144,12 +144,18 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
 
     const dialog = screen.getByRole("dialog", { name: /Secuencia de inicio/i });
     expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveClass("epm-iris-mask", "no-print");
+    expect(dialog).toHaveClass("no-print");
+    expect(dialog).not.toHaveClass("epm-iris-mask");
+    expect(dialog.style.maskImage).toBe("");
     expect(within(dialog).getByText(/Grupo EPM · Red AMI Activa/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/Del Medidor a la Acción · 100% Local/i)).toBeInTheDocument();
-    const svg = dialog.querySelector("svg[viewBox='0 0 1200 680']");
+    const svg = dialog.querySelector("svg[viewBox='0 0 600 336']");
     expect(svg).not.toBeNull();
     expect(svg?.querySelectorAll("path").length).toBe(3);
+    expect(svg?.querySelector("filter#epmIntroGlow")?.getAttribute("filterUnits")).toBe(
+      "userSpaceOnUse",
+    );
+    expect(svg?.querySelectorAll(".epm-svg-origin-center").length).toBeGreaterThanOrEqual(2);
 
     await user.click(within(dialog).getByRole("button", { name: /Saltar/i }));
     await waitFor(() => {

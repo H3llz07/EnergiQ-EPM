@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, m, type TargetAndTransition } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
 import { EASE_EXECUTIVE, prefersReducedMotion } from "~/lib/motion";
 import { useLenisControl } from "./MotionProviders";
 
 const SESSION_KEY = "energiq_intro_seen";
-const TOTAL_INTRO_MS = 2500;
+const HOLD_BEFORE_IRIS_MS = 2350;
+const IRIS_EXIT_MS = 580;
 
 interface EnergyGridIntroProps {
   replayTick: number;
@@ -24,6 +25,8 @@ function shouldAutoPlayOnMount(): boolean {
 
 export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
   const [visible, setVisible] = useState<boolean>(() => shouldAutoPlayOnMount());
+  const [irisExiting, setIrisExiting] = useState<boolean>(false);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const { pause: pauseLenis, resume: resumeLenis } = useLenisControl();
 
   const dismissNow = useCallback(() => {
@@ -32,27 +35,69 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
     } catch {
       // Ignore storage errors in restricted contexts.
     }
+    setIrisExiting(false);
     setVisible(false);
   }, []);
 
   useEffect(() => {
     if (replayTick <= 0) return;
     if (prefersReducedMotion()) return;
+    setIrisExiting(false);
+    if (overlayRef.current) {
+      overlayRef.current.style.webkitMaskImage = "";
+      overlayRef.current.style.maskImage = "";
+    }
     setVisible(true);
   }, [replayTick]);
 
   useEffect(() => {
     if (!visible) return;
     pauseLenis();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    setIrisExiting(false);
+    if (overlayRef.current) {
+      overlayRef.current.style.webkitMaskImage = "";
+      overlayRef.current.style.maskImage = "";
+    }
+
     try {
       window.sessionStorage.setItem(SESSION_KEY, "1");
     } catch {
       // Ignore storage errors.
     }
 
-    const doneTimer = window.setTimeout(() => {
-      setVisible(false);
-    }, TOTAL_INTRO_MS);
+    let rafId = 0;
+    let failsafeTimer = 0;
+
+    const startIrisTimer = window.setTimeout(() => {
+      setIrisExiting(true);
+      const start = performance.now();
+
+      const step = (now: number) => {
+        const el = overlayRef.current;
+        if (!el) return;
+        const t = Math.min(1, (now - start) / IRIS_EXIT_MS);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const r = eased * 115;
+        const feather = Math.min(8, r * 0.8);
+        const mask = `radial-gradient(circle at 50% 50%, transparent ${r}%, black ${r + feather}%)`;
+        el.style.webkitMaskImage = mask;
+        el.style.maskImage = mask;
+        if (t < 1) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          setIrisExiting(false);
+          setVisible(false);
+        }
+      };
+
+      rafId = window.requestAnimationFrame(step);
+      failsafeTimer = window.setTimeout(() => {
+        setIrisExiting(false);
+        setVisible(false);
+      }, IRIS_EXIT_MS + 80);
+    }, HOLD_BEFORE_IRIS_MS);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -62,8 +107,11 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
-      window.clearTimeout(doneTimer);
+      window.clearTimeout(startIrisTimer);
+      if (failsafeTimer) window.clearTimeout(failsafeTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
       resumeLenis();
     };
   }, [visible, dismissNow, pauseLenis, resumeLenis]);
@@ -72,23 +120,41 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
     <AnimatePresence>
       {visible && (
         <m.div
+          ref={overlayRef}
           role="dialog"
           aria-modal="true"
           aria-label="Secuencia de inicio EnergiQ"
-          initial={{ opacity: 1, "--iris-r": "0%" } as TargetAndTransition}
-          exit={{ opacity: [1, 1, 0], "--iris-r": "115%" } as TargetAndTransition}
-          transition={{ duration: 0.58, ease: EASE_EXECUTIVE }}
-          className="no-print epm-iris-mask fixed inset-0 z-[100] flex items-center justify-center bg-[#06110C] px-6 text-white select-none overflow-hidden"
+          initial={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2, ease: EASE_EXECUTIVE }}
+          className="no-print fixed inset-0 z-[100] flex items-center justify-center bg-[#06110C] px-6 text-white select-none overflow-hidden"
         >
-          {/* Proposal C: Full-bleed concentric radar + 3 continuous AMI waveforms */}
+          {/* Ambient center emerald backlight (purely additive, zero transparency hole) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 50%, rgba(0, 232, 123, 0.14) 0%, rgba(6, 17, 12, 0) 52%)",
+            }}
+          />
+
+          {/* Proposal C: Full-bleed concentric radar + 3 continuous AMI waveforms (exact 600x336 geometry) */}
           <svg
-            viewBox="0 0 1200 680"
+            viewBox="0 0 600 336"
             preserveAspectRatio="xMidYMid slice"
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
             <defs>
-              <filter id="epmIntroGlow" x="-20%" y="-30%" width="140%" height="160%">
+              <filter
+                id="epmIntroGlow"
+                filterUnits="userSpaceOnUse"
+                x="-60"
+                y="-40"
+                width="720"
+                height="420"
+              >
                 <feGaussianBlur stdDeviation="4" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
@@ -98,37 +164,37 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
             </defs>
 
             <circle
-              cx="600"
-              cy="340"
+              cx="300"
+              cy="168"
+              r="56"
+              fill="none"
+              stroke="rgba(0, 200, 107, 0.16)"
+              strokeWidth="1"
+            />
+            <circle
+              cx="300"
+              cy="168"
               r="112"
               fill="none"
-              stroke="rgba(0, 200, 107, 0.14)"
-              strokeWidth="1.2"
+              stroke="rgba(0, 200, 107, 0.11)"
+              strokeWidth="1"
+              strokeDasharray="3 5"
             />
             <circle
-              cx="600"
-              cy="340"
-              r="224"
+              cx="300"
+              cy="168"
+              r="175"
               fill="none"
-              stroke="rgba(0, 200, 107, 0.09)"
-              strokeWidth="1.2"
-              strokeDasharray="4 6"
-            />
-            <circle
-              cx="600"
-              cy="340"
-              r="350"
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.05)"
+              stroke="rgba(255, 255, 255, 0.06)"
               strokeWidth="1"
             />
 
             {/* Base load (#00E87B) */}
             <m.path
-              d="M -40 530 C 220 500, 400 385, 600 340 C 800 295, 980 340, 1240 340"
+              d="M -20 265 C 110 250, 200 190, 300 168 C 400 146, 490 168, 620 168"
               fill="none"
               stroke="#00E87B"
-              strokeWidth="3.2"
+              strokeWidth="3"
               strokeLinecap="round"
               filter="url(#epmIntroGlow)"
               initial={{ pathLength: 0, opacity: 0.25 }}
@@ -138,10 +204,10 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
 
             {/* Evening peak 18-21h (#F2C94C) */}
             <m.path
-              d="M -40 140 C 230 165, 420 300, 600 340 C 790 380, 970 220, 1240 340"
+              d="M -20 68 C 115 80, 210 148, 300 168 C 395 188, 485 110, 620 168"
               fill="none"
               stroke="#F2C94C"
-              strokeWidth="3"
+              strokeWidth="2.8"
               strokeLinecap="round"
               filter="url(#epmIntroGlow)"
               initial={{ pathLength: 0, opacity: 0.25 }}
@@ -151,63 +217,82 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
 
             {/* Solar AMI injection (#5EEAD4) */}
             <m.path
-              d="M -40 348 C 190 245, 390 455, 600 340 C 810 230, 990 415, 1240 340"
+              d="M -20 172 C 95 120, 195 225, 300 168 C 405 115, 495 205, 620 168"
               fill="none"
               stroke="#5EEAD4"
-              strokeWidth="2.4"
+              strokeWidth="2.2"
               strokeLinecap="round"
               filter="url(#epmIntroGlow)"
-              initial={{ pathLength: 0, opacity: 0.2 }}
+              initial={{ pathLength: 0, opacity: 0.25 }}
               animate={{ pathLength: 1, opacity: 0.95 }}
               transition={{ duration: 1.24, delay: 0.18, ease: EASE_EXECUTIVE }}
             />
 
-            {/* Central Ignition Orb */}
-            <m.circle
-              cx="600"
-              cy="340"
-              r="42"
-              fill="rgba(0, 232, 123, 0.2)"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: [0, 1.35, 1], opacity: [0, 0.85, 0.5] }}
-              transition={{ duration: 0.9, delay: 0.72, ease: EASE_EXECUTIVE }}
+            {/* Central Ignition Orb (pure CSS fill-box origin so scale stays locked to 300,168) */}
+            <circle
+              cx="300"
+              cy="168"
+              r="24"
+              fill="rgba(0, 232, 123, 0.24)"
+              className="epm-svg-origin-center"
+              style={{
+                animation:
+                  "epm-intro-halo 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.72s both",
+              }}
             />
-            <m.circle
-              cx="600"
-              cy="340"
-              r="11"
+            <circle
+              cx="300"
+              cy="168"
+              r="7"
               fill="#F2C94C"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.45, delay: 0.72, ease: EASE_EXECUTIVE }}
+              className="epm-svg-origin-center"
+              style={{
+                animation:
+                  "epm-intro-node 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.72s both",
+              }}
             />
+            {irisExiting && (
+              <circle
+                cx="300"
+                cy="168"
+                r="14"
+                fill="none"
+                stroke="#F2C94C"
+                strokeWidth="2"
+                className="epm-svg-origin-center"
+                style={{
+                  animation:
+                    "epm-iris-shock 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards",
+                }}
+              />
+            )}
           </svg>
 
           <button
             type="button"
             onClick={dismissNow}
-            className="absolute top-6 end-6 sm:top-9 sm:end-9 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/35 backdrop-blur-sm px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:bg-white/15 transition-colors"
+            className="absolute top-6 end-6 sm:top-8 sm:end-8 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/40 backdrop-blur-sm px-4 py-1.5 text-xs sm:text-sm font-semibold text-white/90 hover:bg-white/15 transition-colors"
           >
             <span>Saltar</span>
-            <kbd className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-mono">ESC</kbd>
+            <kbd className="rounded bg-white/15 px-1.5 py-0.5 text-xs font-mono">ESC</kbd>
           </button>
 
-          {/* Clean floating center brand card */}
-          <div className="relative z-10 rounded-2xl border border-white/10 bg-[#06110C]/65 backdrop-blur-md px-6 py-5 sm:px-8 sm:py-6 text-center space-y-2 shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-            <m.p
+          {/* Proportional floating center brand card matching Proposal C */}
+          <div className="relative z-20 rounded-2xl border border-white/12 bg-[#06110C]/75 backdrop-blur-md px-7 py-5 sm:px-11 sm:py-7 lg:px-14 lg:py-8 text-center space-y-2.5 shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
+            <m.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, ease: EASE_EXECUTIVE }}
-              className="text-xs font-semibold uppercase tracking-[0.2em] text-[#8CF0BA]"
+              className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-[#8CF0BA]"
             >
               Grupo EPM · Red AMI Activa
-            </m.p>
-            <div className="overflow-hidden">
+            </m.div>
+            <div className="overflow-hidden py-0.5">
               <m.p
                 initial={{ clipPath: "inset(0 100% 0 0)", opacity: 0.35 }}
                 animate={{ clipPath: "inset(0 0% 0 0)", opacity: 1 }}
-                transition={{ duration: 0.75, delay: 0.52, ease: EASE_EXECUTIVE }}
-                className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white"
+                transition={{ duration: 0.75, delay: 0.55, ease: EASE_EXECUTIVE }}
+                className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white"
               >
                 Energi<span className="text-[#00E87B]">Q</span>
               </m.p>
@@ -215,8 +300,8 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
             <m.p
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.9, ease: EASE_EXECUTIVE }}
-              className="text-xs sm:text-sm font-medium text-white/80 tracking-wide"
+              transition={{ duration: 0.45, delay: 0.92, ease: EASE_EXECUTIVE }}
+              className="text-xs sm:text-base font-medium text-white/80 tracking-wide"
             >
               Del Medidor a la Acción · 100% Local
             </m.p>
