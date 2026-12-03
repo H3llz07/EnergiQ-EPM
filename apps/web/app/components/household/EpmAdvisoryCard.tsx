@@ -179,7 +179,7 @@ export function EpmAdvisoryCard({
               Asesoría EPM para tu plan de alivio
             </h2>
             <p className="text-xs text-ink-muted leading-relaxed">
-              ¿Querés revisar cómo implementar{" "}
+              ¿Quieres revisar cómo implementar{" "}
               {selectedOffers.length === 1
                 ? "la acción elegida"
                 : `las ${selectedOffers.length} acciones elegidas`}
@@ -276,7 +276,7 @@ export function EpmAdvisoryCard({
                     </ul>
                   ) : (
                     <p className="text-ink-muted">
-                      No hay acciones activadas en el simulador. Podés solicitar orientación general
+                      No hay acciones activadas en el simulador. Puedes solicitar orientación general
                       para tu perfil ({household.segment_label}).
                     </p>
                   )}
@@ -320,7 +320,7 @@ export function EpmAdvisoryCard({
                     </p>
                     <p className="text-ink-muted leading-relaxed">
                       Por privacidad, EnergiQ no envía datos automáticamente a servidores externos.
-                      Copiá el resumen superior y comunicate por los canales oficiales de EPM.
+                      Copia el resumen superior y comunícate por los canales oficiales de EPM.
                     </p>
                     <a
                       href={APP_LINKS.epmEnergia}

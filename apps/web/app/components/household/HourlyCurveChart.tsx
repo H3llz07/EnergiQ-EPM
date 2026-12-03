@@ -176,7 +176,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
 
       <div className="h-[350px] sm:h-[370px] min-h-[300px] w-full print:h-[220px]">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={chartData} margin={{ top: 28, right: 20, left: 4, bottom: 8 }}>
+          <ComposedChart data={chartData} margin={{ top: 38, right: 20, left: 4, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />
             <ReferenceArea
               x1={peakStartLabel}
@@ -235,7 +235,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
             <Legend
               verticalAlign="top"
               align="right"
-              wrapperStyle={{ fontSize: "12px", paddingBottom: "18px" }}
+              wrapperStyle={{ fontSize: "12px", paddingBottom: "26px" }}
               formatter={(value) =>
                 value === "kw"
                   ? `Hogar ${household.household_id} (kW)`

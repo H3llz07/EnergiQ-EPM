@@ -11,6 +11,7 @@ import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { AppStateProvider } from "~/context/AppStateContext";
 import { HourlyCurveChart, HourlyCurveTooltip } from "~/components/household/HourlyCurveChart";
 import { IceSummaryCard } from "~/components/household/IceSummaryCard";
+import { LocalExplainerPanel } from "~/components/household/LocalExplainerPanel";
 import {
   apiClient,
   type DataStatusResponse,
@@ -1061,5 +1062,74 @@ describe("EnergiQ Frontend Critical Flows", () => {
     const removeChip = screen.getByRole("button", { name: /Quitar filtro Riesgo: Alto/i });
     await user.click(removeChip);
     expect(screen.queryByRole("button", { name: /Quitar filtro Riesgo: Alto/i })).not.toBeInTheDocument();
+  });
+
+  it("HouseholdCombobox closes on Escape when the search input is focused and restores focus to trigger", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, "getPortfolioHouseholds").mockResolvedValueOnce({
+      dataset_mode: "epm_real",
+      total: 1,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          household_id: "H15",
+          segment: "carga_base_elevada",
+          segment_label: "Carga base elevada",
+          ice_score: 15.3,
+          tariff_risk_score: 78,
+          tariff_risk_level: "alto",
+          monthly_kwh: 97,
+          potential_saving_kwh: 48,
+          potential_saving_cop: 37943,
+          coverage_status: "sufficient",
+        },
+      ],
+    });
+
+    render(
+      <MotionProviders>
+        <HouseholdCombobox currentId="H15" onSelect={vi.fn()} />
+      </MotionProviders>,
+    );
+
+    const trigger = screen.getByRole("button", { name: /Hogar: H15/i });
+    await user.click(trigger);
+
+    const comboboxInput = await screen.findByRole("combobox");
+    comboboxInput.focus();
+    expect(comboboxInput).toHaveFocus();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+  });
+
+  it("LocalExplainerPanel translates personal_peak_hour to Spanish label and formats HH:00", () => {
+    render(
+      <MotionProviders>
+        <LocalExplainerPanel
+          activeChip="why_ice"
+          onSelectChip={vi.fn()}
+          explainResult={{
+            household_id: "H15",
+            question_key: "why_ice",
+            headline: "Tu ICE es 15.3/100",
+            explanation: "Detalle trazable del medidor AMI.",
+            key_numbers: {
+              ice_score: 15.3,
+              personal_peak_hour: 21,
+            },
+          }}
+        />
+      </MotionProviders>,
+    );
+
+    expect(screen.getByText("Hora pico personal 24h")).toBeInTheDocument();
+    expect(screen.getByText("21:00")).toBeInTheDocument();
+    expect(screen.queryByText("personal_peak_hour")).not.toBeInTheDocument();
   });
 });

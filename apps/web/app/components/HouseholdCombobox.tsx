@@ -36,6 +36,22 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
 
   useEffect(() => {
     if (!open) return;
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", handleDocumentKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleDocumentKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);

@@ -26,7 +26,24 @@ const KEY_NUMBER_LABELS: Record<string, string> = {
   tariff_risk_score: "Índice riesgo tarifario",
   current_bill_cop: "Factura mensual (COP)",
   projected_bill_increase_cop: "Alza simulada (COP/mes)",
+  personal_peak_hour: "Hora pico personal 24h",
+  pico_personal_hora: "Hora pico personal 24h",
+  personal_peak_kw: "Potencia pico personal (kW)",
+  creg_meta_daily_kwh: "Meta diaria CREG (kWh/día)",
 };
+
+function formatKeyNumberValue(key: string, value: unknown): string {
+  if (
+    key === "personal_peak_hour" &&
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 23
+  ) {
+    return `${String(value).padStart(2, "0")}:00`;
+  }
+  return String(value);
+}
 
 interface LocalExplainerPanelProps {
   activeChip: QuestionKey;
@@ -138,7 +155,7 @@ export function LocalExplainerPanel({
                     <dt className="text-ink-muted leading-snug break-words">
                       {KEY_NUMBER_LABELS[k] ?? k}
                     </dt>
-                    <dd className="font-bold text-ink mt-0.5">{String(v)}</dd>
+                    <dd className="font-bold text-ink mt-0.5">{formatKeyNumberValue(k, v)}</dd>
                   </div>
                 ))}
               </dl>

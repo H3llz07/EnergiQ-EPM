@@ -302,8 +302,8 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
         aria-label="Filtros de cartera"
         className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-4 shadow-[var(--shadow-card)]"
       >
-        <div className="grid sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-          <div className="lg:col-span-3 space-y-1">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-6 2xl:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-3 2xl:col-span-3 space-y-1">
             <label htmlFor="client-search" className="block text-xs font-semibold text-ink-muted">
               Buscar hogar (ID o segmento)
             </label>
@@ -323,7 +323,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
             </div>
           </div>
 
-          <div className="lg:col-span-3 space-y-1">
+          <div className="lg:col-span-3 2xl:col-span-3 space-y-1">
             <label htmlFor="filter-segment" className="block text-xs font-semibold text-ink-muted">
               Segmento energético
             </label>
@@ -342,7 +342,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
             </select>
           </div>
 
-          <div className="lg:col-span-2 space-y-1">
+          <div className="lg:col-span-2 2xl:col-span-2 space-y-1">
             <label htmlFor="filter-ice" className="block text-xs font-semibold text-ink-muted">
               Rango ICE
             </label>
@@ -364,7 +364,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
             </select>
           </div>
 
-          <div className="lg:col-span-2 space-y-1">
+          <div className="lg:col-span-2 2xl:col-span-2 space-y-1">
             <label htmlFor="filter-risk" className="block text-xs font-semibold text-ink-muted">
               Riesgo tarifario
             </label>
@@ -381,7 +381,7 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
             </select>
           </div>
 
-          <div className="lg:col-span-2 space-y-1">
+          <div className="lg:col-span-2 2xl:col-span-2 space-y-1">
             <label htmlFor="sort-clients" className="block text-xs font-semibold text-ink-muted">
               Ordenar por
             </label>
