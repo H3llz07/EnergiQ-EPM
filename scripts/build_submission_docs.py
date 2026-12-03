@@ -58,6 +58,11 @@ AUTHORS_DISPLAY = "Julián Santiago Pico Pinzón · Jhonatan Alexander Mendez Ro
 INSTITUTION_DISPLAY = "Institución Universitaria Pascual Bravo"
 TEAM_HEADER = f"Equipo EnergiQ · {INSTITUTION_DISPLAY}"
 HACKATHON_TITLE = "Hackatón Innóvate Grupo EPM 2026"
+SUBMISSION_DATE = "2026-12-03"
+LIVE_WEB_URL = "https://energiq-epm.vercel.app/"
+LIVE_API_BASE_URL = "https://energiq-api.onrender.com"
+LIVE_API_DOCS_URL = "https://energiq-api.onrender.com/docs"
+REPO_URL = "https://github.com/H3llz07/EnergiQ-EPM"
 
 FONT_WEIGHTS: tuple[int, ...] = (400, 500, 600, 700, 800)
 
@@ -536,7 +541,7 @@ def _wait_http_ok(url: str, timeout_s: float = 45.0) -> None:
     last_err: Exception | None = None
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=2.0) as resp:
+            with urllib.request.urlopen(url, timeout=8.0) as resp:
                 if resp.status < 500:
                     return
         except Exception as exc:  # noqa: BLE001
@@ -626,7 +631,7 @@ def capture_live_app_assets(
                     text=True,
                 )
             )
-        _wait_http_ok(f"{web_base}/epm", timeout_s=45.0)
+        _wait_http_ok(f"{web_base}/epm", timeout_s=90.0)
 
         shots: dict[str, str] = {}
         with sync_playwright() as p:
@@ -1209,9 +1214,16 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         <div style="font-size:11px;color:#ECFDF5;font-weight:600;">Equivalencia Nare–Guatapé (~{fmt_num(float(base_row["piscinas_olimpicas_equiv"]), 0)} piscinas)</div>
       </div>
       <div style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);border-radius:12px;padding:12px 14px;">
-        <div style="font-size:26px;font-weight:800;color:#64DC00;">100 % Local</div>
-        <div style="font-size:11px;color:#ECFDF5;font-weight:600;">Privacidad Sec. 13 · Cero envío de datos a nube</div>
+        <div style="font-size:26px;font-weight:800;color:#64DC00;">0 Bytes Crudos</div>
+        <div style="font-size:11px;color:#ECFDF5;font-weight:600;">Privacidad Sec. 13 · Motor local + derivados en vivo</div>
       </div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:#DCFCE7;">
+      <span><strong style="color:#64DC00;">Web en vivo:</strong> <a href="{LIVE_WEB_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-epm.vercel.app</a></span>
+      <span>·</span>
+      <span><strong style="color:#64DC00;">API Swagger:</strong> <a href="{LIVE_API_DOCS_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-api.onrender.com/docs</a></span>
+      <span>·</span>
+      <span><strong style="color:#64DC00;">GitHub:</strong> <a href="{REPO_URL}" style="color:#FFFFFF;text-decoration:none;">github.com/H3llz07/EnergiQ-EPM</a></span>
     </div>
   </div>
 
@@ -1286,7 +1298,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
       </div>
       <div class="card">
         <h3>Blindaje Sec. 13 verificable</h3>
-        <p>Cero datos crudos en Git/Docker; explicador en español 100 % determinista; fuentes locales <code>@fontsource</code>; bloqueo <code>403 Forbidden</code> si <code>DATASET_MODE=synthetic_demo</code> intenta leer <code>epm_real</code>.</p>
+        <p>Cero datos crudos en Git/Docker/nube; explicador 100 % determinista; demo en vivo (Vercel + Render) solo con derivados anonimizados (~131 KB vía Secret File) y bloqueo <code>403 Forbidden</code> en <code>synthetic_demo</code>.</p>
       </div>
     </div>
   </div>
@@ -1320,7 +1332,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         </div>
       </div>
       <div>
-        {_screenshot_box(ctx, "epm_overview", "http://localhost:5173/epm — Resumen Ejecutivo EPM (epm_real)", max_h_mm=124)}
+        {_screenshot_box(ctx, "epm_overview", "https://energiq-epm.vercel.app/epm — Resumen Ejecutivo EPM (epm_real)", max_h_mm=124)}
       </div>
     </div>
   </div>
@@ -1382,7 +1394,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         </div>
       </div>
       <div>
-        {_screenshot_box(ctx, "hogar_h16", "http://localhost:5173/hogar/H16 — Ficha Individual con Modo Hogar y CREG >110 %", max_h_mm=124)}
+        {_screenshot_box(ctx, "hogar_h16", "https://energiq-epm.vercel.app/hogar/H16 — Ficha Individual con Modo Hogar y CREG >110 %", max_h_mm=124)}
       </div>
     </div>
   </div>
@@ -1410,7 +1422,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         </div>
       </div>
       <div>
-        {_screenshot_box(ctx, "epm_clientes_campaign", "http://localhost:5173/epm/clientes — Estudio de Campaña App EPM", max_h_mm=124)}
+        {_screenshot_box(ctx, "epm_clientes_campaign", "https://energiq-epm.vercel.app/epm/clientes — Estudio de Campaña App EPM", max_h_mm=124)}
       </div>
     </div>
   </div>
@@ -1446,7 +1458,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         {ctx.charts_svg["el_nino_ci"]}
       </div>
       <div>
-        {_screenshot_box(ctx, "epm_el_nino", "http://localhost:5173/epm/el-nino — Simulador El Niño (250.000 hogares)", max_h_mm=84)}
+        {_screenshot_box(ctx, "epm_el_nino", "https://energiq-epm.vercel.app/epm/el-nino — Simulador El Niño (250.000 hogares)", max_h_mm=84)}
       </div>
     </div>
   </div>
@@ -1545,7 +1557,7 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         </div>
       </div>
       <div>
-        {_screenshot_box(ctx, "epm_auditoria", "http://localhost:5173/epm/auditoria — Auditoría sin fuga y 10 fuentes", max_h_mm=124)}
+        {_screenshot_box(ctx, "epm_auditoria", "https://energiq-epm.vercel.app/epm/auditoria — Auditoría sin fuga y 10 fuentes", max_h_mm=124)}
       </div>
     </div>
   </div>
@@ -1586,11 +1598,13 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
     </div>
   </div>
 
-  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.2);padding-top:9px;font-size:9.8px;gap:12px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.2);padding-top:9px;font-size:9.3px;gap:10px;">
     <div style="white-space:nowrap;">
-      <strong style="color:#64DC00;">Arranque limpio:</strong>
-      <code style="background:rgba(0,0,0,0.35);padding:3px 7px;border-radius:6px;color:#FFFFFF;">wsl docker compose up --build</code>
-      <span style="color:#CBD5E1;margin-left:6px;">· Notebook: <code>uv run python scripts/export_jury_notebook.py</code></span>
+      <strong style="color:#64DC00;">En vivo:</strong>
+      <a href="{LIVE_WEB_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-epm.vercel.app</a>
+      <span style="color:#CBD5E1;"> · </span>
+      <a href="{LIVE_API_DOCS_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-api.onrender.com/docs</a>
+      <span style="color:#CBD5E1;"> · Local: <code style="background:rgba(0,0,0,0.35);padding:2px 6px;border-radius:5px;color:#FFFFFF;">wsl docker compose up --build</code></span>
     </div>
     <div style="text-align:right;color:#DCFCE7;font-weight:700;white-space:nowrap;">
       {esc(AUTHORS_DISPLAY)} · {esc(INSTITUTION_DISPLAY)}
@@ -1738,7 +1752,7 @@ def build_doc2_html(ctx: SubmissionContext) -> str:
   <div class="meta-grid">
     <div><strong>Proyecto / Evento</strong>EnergiQ · {esc(HACKATHON_TITLE)}</div>
     <div><strong>Integrantes</strong>{esc(AUTHORS_DISPLAY)}</div>
-    <div><strong>Institución / Fecha</strong>{esc(INSTITUTION_DISPLAY)} · 2026-12-02</div>
+    <div><strong>Institución / Fecha</strong>{esc(INSTITUTION_DISPLAY)} · {SUBMISSION_DATE}</div>
   </div>
 </div>
 
@@ -1811,8 +1825,8 @@ def build_doc2_html(ctx: SubmissionContext) -> str:
     </tr>
     <tr>
       <td>Protección en despliegue nube</td>
-      <td>API con guardia activa <code>PrivacyModeError</code> (<code>403 Forbidden</code>) si un entorno <code>synthetic_demo</code> intenta servir artefactos <code>epm_real</code>.</td>
-      <td><code>apps/api/store.py</code> · <code>apps/api/main.py</code></td>
+      <td>Evaluación en vivo (<a href="{LIVE_WEB_URL}">Vercel</a> + <a href="{LIVE_API_DOCS_URL}">Render</a>) sirviendo <strong>solo indicadores derivados anonimizados</strong> (<code>H01–H22</code>, ~131 KB) desde Secret File (<strong>0 bytes</strong> de CSVs/lecturas crudas en Git o nube), más guardia <code>PrivacyModeError</code> (<code>403 Forbidden</code>) si <code>synthetic_demo</code> intenta leer <code>epm_real</code>.</td>
+      <td><code>apps/api/bootstrap.py</code> · <code>apps/api/store.py</code> · <code>SECURITY.md</code> · <code>LICENSE</code></td>
     </tr>
     <tr>
       <td>Cero fugas vía notebook Jupyter</td>
@@ -1961,9 +1975,9 @@ def build_doc3_html(ctx: SubmissionContext) -> str:
   <h1>Dossier Metodológico, Resultados EPM (H01–H22) y Escalabilidad Fase 2</h1>
   <p>Documentación exhaustiva de auditoría de ingesta, formulación matemática, validación sin fuga temporal, resultados agregados sobre la cohorte real, piloto causal M&amp;V y evolución a Copiloto IA On-Premise.</p>
   <div class="meta-grid">
-    <div><strong>Cohorte Auditada</strong>22 / 22 hogares · {int(epm["temporal_coverage_days"])} días AMI</div>
+    <div><strong>Cohorte Auditada</strong>22 / 22 hogares · {int(epm["temporal_coverage_days"])} días AMI · Corte {SUBMISSION_DATE}</div>
     <div><strong>Autores</strong>{esc(AUTHORS_DISPLAY)}</div>
-    <div><strong>Institución / Corte</strong>{esc(INSTITUTION_DISPLAY)} · {esc(bsa["effective_ref_date"])}</div>
+    <div><strong>Verificación en Vivo</strong><a href="{LIVE_WEB_URL}" style="color:#FFFFFF;">energiq-epm.vercel.app</a> · <a href="{REPO_URL}" style="color:#FFFFFF;">GitHub</a></div>
   </div>
 </div>
 
@@ -2153,7 +2167,20 @@ def build_doc4_html(ctx: SubmissionContext) -> str:
 </table>
 
 <h2 class="page-break">4. Guía Rápida de Reproducibilidad para el Jurado (&lt; 5 minutos)</h2>
-<h3>Opción A — Evaluación inmediata sin datos privados (Docker Compose, modo <code>synthetic_demo</code>)</h3>
+<h3>Opción 0 — Evaluación inmediata en vivo (&lt; 30 segundos, sin instalación)</h3>
+<p>Los jurados pueden inspeccionar directamente la interfaz desplegada sobre los indicadores derivados anonimizados (<code>H01–H22</code>, 0 bytes de datos crudos en la nube) y probar todos los endpoints OpenAPI en vivo:</p>
+<table class="tbl">
+  <thead><tr><th style="width:28%;">Recurso en Vivo</th><th style="width:44%;">URL Verificable</th><th style="width:28%;">Qué Verificar</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Aplicación Web (SPA)</strong></td><td><a href="{LIVE_WEB_URL}"><code>{LIVE_WEB_URL}</code></a></td><td>Modo EPM, Estudio de Campaña App, Simulador El Niño y Modo Hogar (<code>/hogar/H16</code>)</td></tr>
+    <tr><td><strong>API Swagger UI</strong></td><td><a href="{LIVE_API_DOCS_URL}"><code>{LIVE_API_DOCS_URL}</code></a></td><td>Endpoints REST, simulaciones y descargas CSV en vivo</td></tr>
+    <tr><td><strong>Salud y Estado JSON</strong></td><td><a href="{LIVE_API_BASE_URL}/api/diagnostics/data-status"><code>/health</code> · <code>/api/diagnostics/data-status</code></a></td><td><code>artifacts_ready: true</code>, <code>dataset_mode: "epm_real"</code>, <code>22</code> hogares</td></tr>
+    <tr><td><strong>Repositorio GitHub</strong></td><td><a href="{REPO_URL}"><code>{REPO_URL}</code></a></td><td>Código fuente, pruebas automatizadas, notebook 9 fases y <code>SECURITY.md</code></td></tr>
+  </tbody>
+</table>
+<p style="font-size:8.6pt;color:#475569;"><em>Nota operativa:</em> el backend corre en plan gratuito de Render (hiberna tras ~15 min sin tráfico); si entra en reposo, el primer ingreso tarda ~30–45 s y el cliente web reintenta automáticamente.</p>
+
+<h3>Opción A — Evaluación local sin datos privados (Docker Compose, modo <code>synthetic_demo</code>)</h3>
 <p>En un clon limpio del repositorio (que no contiene datos reales de EPM por cumplimiento de la Sec. 13), el sistema arranca de forma autónoma con una cohorte sintética calibrada y banner identificador visible:</p>
 <pre>wsl docker compose up --build
 # Web SPA:      http://127.0.0.1:8080
@@ -2317,8 +2344,8 @@ def build_platform_description(ctx: SubmissionContext) -> str:
     base = next(r for r in ctx.el_nino_rows if r["escenario"] == "Base")
     text = (
         "EnergiQ convierte telemetría horaria AMI, facturación y cartera en decisiones accionables "
-        "para Grupo EPM y sus hogares, operando 100 % en local bajo cumplimiento estricto de privacidad "
-        "(Sec. 13).\n\n"
+        "para Grupo EPM y sus hogares, con procesamiento analítico 100 % local y despliegue demostrativo "
+        "en vivo usando únicamente indicadores derivados anonimizados (0 bytes crudos en Git/nube, Sec. 13).\n\n"
         "PROBLEMA Y HALLAZGOS EN DATOS REALES EPM (epm_real)\n"
         "Al auditar 249.450 lecturas AMI y 345 facturas de 22 hogares reales (543 días): "
         "(1) Conciliamos 321 ciclos mensuales con mediana kWh facturado/AMI = 0,995 aplicando una "
@@ -2345,10 +2372,10 @@ def build_platform_description(ctx: SubmissionContext) -> str:
         f"recargos CREG evitados), equivale a preservar {fmt_num(float(base['agua_preservada_m3_guatape']), 0)} m³ en "
         f"Nare–Guatapé (~{fmt_num(float(base['piscinas_olimpicas_equiv']), 0)} piscinas olímpicas) y evita "
         f"{fmt_num(float(base['co2_evitado_ton_margen_upme']), 1)} tCO₂eq (UPME Res. 000085/2026).\n\n"
-        "ESCALABILIDAD Y REPRODUCIBILIDAD\n"
-        "Incluye diseño de Piloto M&V (IPMVP Opción C / RCT + DiD para 110–432 hogares), ruta Fase 2 "
-        "de Copiloto SLM on-premise vía OpenAPI, motor Polars de un solo pase, FastAPI, React 19, "
-        "Docker Compose y notebook reproducible de 9 fases.\n\n"
+        "ESCALABILIDAD Y VERIFICACIÓN EN VIVO\n"
+        "Incluye Piloto M&V (IPMVP Opción C / RCT+DiD, 110–432 hogares), ruta Fase 2 Copiloto SLM on-premise, "
+        "motor Polars, FastAPI, React 19, Docker Compose y notebook reproducible de 9 fases.\n"
+        f"Web en vivo: {LIVE_WEB_URL} | API Swagger: {LIVE_API_DOCS_URL}\n\n"
         f"Autores: {AUTHORS_DISPLAY} — {INSTITUTION_DISPLAY}."
     )
     if len(text) > 3000:
@@ -2416,7 +2443,11 @@ def package_deliverables_zip(
     readme_txt = (
         "EnergiQ — Paquete de Entregables Ejecutados sobre Datos Reales EPM (Modo epm_real)\n"
         f"Autores: {AUTHORS_DISPLAY} — {INSTITUTION_DISPLAY}\n"
-        "Fecha de corte de artefactos: 2026-12-02\n\n"
+        f"Fecha de corte de artefactos: {SUBMISSION_DATE}\n\n"
+        "ENLACES VERIFICABLES EN VIVO (EVALUACIÓN JURADOS):\n"
+        f"- Aplicación Web (Vercel SPA): {LIVE_WEB_URL}\n"
+        f"- API REST & Swagger UI (Render): {LIVE_API_DOCS_URL}\n"
+        f"- Repositorio GitHub: {REPO_URL}\n\n"
         "CUMPLIMIENTO DE PRIVACIDAD (SECCIÓN 13):\n"
         "Este paquete NO contiene lecturas horarias crudas (consumos.csv), registros individuales\n"
         "de facturas (facturas.csv) ni datos personales. Todos los archivos contienen únicamente\n"

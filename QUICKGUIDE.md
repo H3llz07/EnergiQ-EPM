@@ -74,6 +74,11 @@ wsl docker compose up --build
 - **Regla estricta:** `data/raw/`, `datos-reto/`, `data/processed/*.parquet|json` y `outputs/` están excluidos en `.gitignore` y `.dockerignore`. Ningún archivo crudo (`consumos.csv`, `facturas.csv`, `clientes.csv`, `dias_mora.csv`) se sube a GitHub ni a la nube.
 - Con autorización de EPM, Render opera en `DATASET_MODE=epm_real` leyendo **exclusivamente artefactos procesados derivados** (~143 KB) desde un **Secret File** de Render (`/etc/secrets/epm_artifacts.tar.gz.b64`), manteniendo el repositorio público 100 % limpio. Si no se monta ese secreto, `synthetic_demo` sigue disponible cambiando `DATASET_MODE=synthetic_demo`.
 
+- **URLs verificadas en vivo (evaluación EPM):**
+  - **Web SPA (Vercel):** `https://energiq-epm.vercel.app/`
+  - **API Swagger UI (Render):** `https://energiq-api.onrender.com/docs`
+  - **Health / Data Status:** `https://energiq-api.onrender.com/health` · `https://energiq-api.onrender.com/api/diagnostics/data-status`
+
 ### Paso 1 — Empaquetar los artefactos procesados en local (sin datos crudos)
 ```powershell
 uv run python scripts/export_render_secret.py
@@ -89,25 +94,25 @@ uv run python scripts/export_render_secret.py
    - **Filename:** `epm_artifacts.tar.gz.b64` (Render lo monta en `/etc/secrets/epm_artifacts.tar.gz.b64`).
    - **Contents:** pegar el contenido de `outputs/entrega_epm/epm_artifacts.tar.gz.b64`.
 3. Confirmar variables (`DATASET_MODE=epm_real`, `ARTIFACTS_SECRET_FILE=/etc/secrets/epm_artifacts.tar.gz.b64`, `ALLOWED_ORIGIN_REGEX=^https://energiq[a-z0-9-]*\.vercel\.app$`) y redesplegar si el Secret File se añadió después del primer build.
-4. Copiar la URL pública (ej. `https://energiq-api.onrender.com`) y validar:
+4. Verificar la URL pública (`https://energiq-api.onrender.com`):
 ```powershell
-curl.exe -s https://<tu-api>.onrender.com/health
-curl.exe -s https://<tu-api>.onrender.com/api/diagnostics/data-status
+curl.exe -s https://energiq-api.onrender.com/health
+curl.exe -s https://energiq-api.onrender.com/api/diagnostics/data-status
 ```
    Debe responder `"artifacts_ready": true` y `"dataset_mode": "epm_real"` (`total_households: 22`).
 
 ### Paso 4 — Desplegar el Frontend SPA en Vercel (Hobby)
 1. En Vercel: **Add New → Project** e importar `H3llz07/EnergiQ-EPM` (rama `main`).
-2. **Project Name:** usar un nombre que empiece por `energiq` (ej. `energiq-epm`) para coincidir automáticamente con `ALLOWED_ORIGIN_REGEX` en producción y previews.
+2. **Project Name:** usar un nombre que empiece por `energiq` (`energiq-epm`, publicado en `https://energiq-epm.vercel.app/`) para coincidir automáticamente con `ALLOWED_ORIGIN_REGEX` en producción y previews.
 3. **Root Directory:** seleccionar `apps/web` (usará `apps/web/vercel.json` con `framework: null` y salida estática `build/client`).
-4. **Environment Variables:** agregar `VITE_API_BASE_URL=https://<tu-api>.onrender.com` (sin barra final) para **Production** y **Preview**.
+4. **Environment Variables:** agregar `VITE_API_BASE_URL=https://energiq-api.onrender.com` (sin barra final) para **Production** y **Preview**.
 5. Desplegar y verificar en ventana incógnito:
    - Que muestre los 22 hogares reales (`H01–H22`) sin el banner de datos sintéticos.
    - Recarga directa (`F5`) en `/epm`, `/epm/clientes`, `/epm/el-nino`, `/hogar/H01` y `/epm/auditoria` sin errores `404`.
    - Descarga funcional de CSV (ej. `/api/exports/ice-table.csv`) y cero errores CORS en DevTools.
 
 ### Paso 5 — Keep-Alive Externo para Evaluación (sin tocar el repositorio)
-- El plan gratuito de Render hiberna tras ~15 min sin tráfico (el cliente web incluye reintentos automáticos y aviso de arranque de hasta 45 s). Para que los jurados entren con respuesta instantánea, crea un monitor HTTP gratuito en **UptimeRobot** o **cron-job.org** haciendo `GET https://<tu-api>.onrender.com/health` cada **5 a 10 minutos** durante las jornadas de evaluación.
+- El plan gratuito de Render hiberna tras ~15 min sin tráfico (el cliente web incluye reintentos automáticos y aviso de arranque de hasta 45 s). Para que los jurados entren con respuesta instantánea, crea un monitor HTTP gratuito en **UptimeRobot** o **cron-job.org** haciendo `GET https://energiq-api.onrender.com/health` cada **5 a 10 minutos** durante las jornadas de evaluación.
 
 ## 6. Flujo con Dataset Real EPM (`data/raw/epm/`)
 1. Copiar los 5 archivos oficiales de `datos-reto.zip` dentro de `data/raw/epm/` (protegido por `.gitignore`).
