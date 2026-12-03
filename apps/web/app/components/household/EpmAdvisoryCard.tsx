@@ -168,7 +168,7 @@ export function EpmAdvisoryCard({
     <>
       <section
         aria-label="Asesoría con EPM sobre el plan de alivio"
-        className="rounded-2xl border border-[#CBE5D6] bg-epm-tint/45 p-5 print:p-4 space-y-3.5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
+        className="rounded-2xl border border-[#CBE5D6] bg-epm-tint/45 p-5 print:p-3 space-y-3.5 print:space-y-1.5 shadow-[var(--shadow-card)] print-break-avoid"
       >
         <div className="flex items-start gap-3">
           <div className="size-9 rounded-xl bg-epm-deep text-white flex items-center justify-center shrink-0">
@@ -200,7 +200,7 @@ export function EpmAdvisoryCard({
           <span>Solicitar asesoría con EPM</span>
         </button>
 
-        <div className="print-only rounded-xl border border-[#CBE5D6] bg-surface px-3.5 py-2.5 text-xs text-ink">
+        <div className="print-only rounded-xl border border-[#CBE5D6] bg-surface px-3.5 py-2.5 print:px-3 print:py-2 text-xs text-ink">
           <p className="font-semibold text-epm-deep">Canales oficiales de atención EPM</p>
           <p className="text-ink-muted mt-0.5 tabular-nums">
             Línea de atención: <strong className="text-ink">604 44 44 115</strong> · Portal

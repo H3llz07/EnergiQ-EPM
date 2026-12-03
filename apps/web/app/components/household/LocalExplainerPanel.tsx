@@ -74,7 +74,7 @@ export function LocalExplainerPanel({
   return (
     <section
       id="explicador-local"
-      className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-4 space-y-5 print:space-y-3 shadow-[var(--shadow-card)] print-break-avoid"
+      className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-3 space-y-5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">
@@ -131,7 +131,7 @@ export function LocalExplainerPanel({
         id={`${tabBaseId}-panel-${activeChip}`}
         role="tabpanel"
         aria-labelledby={`${tabBaseId}-tab-${activeChip}`}
-        className="rounded-xl border border-border-epm bg-canvas p-4"
+        className="rounded-xl border border-border-epm bg-canvas p-4 print:p-3"
       >
         <AnimatePresence mode="wait">
           <m.div
@@ -140,18 +140,18 @@ export function LocalExplainerPanel({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="space-y-3"
+            className="space-y-3 print:space-y-2"
           >
             <h3 className="text-sm font-bold text-epm-deep">
               {explainResult ? explainResult.headline : "Generando explicación trazable..."}
             </h3>
-            <p className="text-xs sm:text-sm text-ink leading-relaxed">
+            <p className="text-xs sm:text-sm print:text-xs text-ink leading-relaxed print:leading-snug">
               {explainResult?.explanation ?? "Consultando métricas locales del hogar..."}
             </p>
             {explainResult && (
-              <dl className="pt-2 border-t border-border-epm grid grid-cols-2 print:grid-cols-3 gap-2 text-[11px] tabular-nums">
+              <dl className="pt-2 border-t border-border-epm grid grid-cols-2 print:grid-cols-3 gap-2 print:gap-1.5 text-[11px] tabular-nums">
                 {Object.entries(explainResult.key_numbers).map(([k, v]) => (
-                  <div key={k} className="rounded-lg bg-surface border border-border-epm px-2.5 py-1.5">
+                  <div key={k} className="rounded-lg bg-surface border border-border-epm px-2.5 py-1.5 print:py-1">
                     <dt className="text-ink-muted leading-snug break-words">
                       {KEY_NUMBER_LABELS[k] ?? k}
                     </dt>

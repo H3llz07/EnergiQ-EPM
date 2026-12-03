@@ -149,7 +149,7 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
             >
               <div className={isSelected ? "view-enter" : ""}>
                 {tab.printTitle && (
-                  <h2 className="print-only print-section-heading text-xs font-bold text-epm-deep uppercase tracking-wide mt-0 mb-3">
+                  <h2 className="print-only print-section-heading text-xs font-bold text-epm-deep uppercase tracking-wide mt-0 mb-2">
                     {tab.printTitle}
                   </h2>
                 )}

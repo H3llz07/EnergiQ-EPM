@@ -157,14 +157,14 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-5 print:gap-3 items-stretch">
+    <div className="grid lg:grid-cols-12 gap-5 print:gap-2 items-stretch">
       <ReliefPlanSimulator
         household={household}
         selectedOfferIds={selectedOfferIds}
         simResult={simResult}
         onToggleOffer={toggleOffer}
       />
-      <div className="lg:col-span-5 flex flex-col gap-5 print:gap-3">
+      <div className="lg:col-span-5 flex flex-col gap-5 print:gap-2">
         <LocalExplainerPanel
           activeChip={activeChip}
           onSelectChip={setActiveChip}

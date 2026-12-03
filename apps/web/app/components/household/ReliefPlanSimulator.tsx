@@ -36,7 +36,7 @@ export function ReliefPlanSimulator({
   return (
     <section
       id="simulador-acciones"
-      className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-4 space-y-5 print:space-y-3 shadow-[var(--shadow-card)] print-break-avoid"
+      className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-3 space-y-5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div>
         <h2 className="text-base sm:text-lg font-bold text-ink">
@@ -48,7 +48,7 @@ export function ReliefPlanSimulator({
         </p>
       </div>
 
-      <div className="grid sm:grid-cols-3 print:grid-cols-3 gap-3 print:gap-2.5 rounded-xl bg-canvas border border-border-epm p-4 print:p-3">
+      <div className="grid sm:grid-cols-3 print:grid-cols-3 gap-3 print:gap-2 rounded-xl bg-canvas border border-border-epm p-4 print:p-2.5">
         <div>
           <p className="text-xs text-ink-muted">Alivio estimado / mes</p>
           <p className="mt-1 text-xl font-bold text-epm-primary tabular-nums">
@@ -95,7 +95,7 @@ export function ReliefPlanSimulator({
           o su consumo medido es nulo.
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 print:space-y-1.5">
           {household.recommendations.map((action) => {
             const checked = selectedOfferIds.includes(action.offer_id);
             const nilmLabel = action.linked_nilm_signal_key
@@ -104,7 +104,7 @@ export function ReliefPlanSimulator({
             return (
               <label
                 key={action.offer_id}
-                className={`flex items-start gap-3.5 rounded-xl border p-4 print:p-3 cursor-pointer transition-colors duration-150 ${
+                className={`flex items-start gap-3.5 print:gap-2.5 rounded-xl border p-4 print:p-2.5 cursor-pointer transition-colors duration-150 ${
                   checked
                     ? "border-epm-primary bg-epm-tint/35"
                     : "border-border-epm bg-surface hover:bg-canvas"
@@ -130,7 +130,7 @@ export function ReliefPlanSimulator({
                     {checked && <Check className="size-3.5" strokeWidth={2.6} />}
                   </m.span>
                 </span>
-                <span className="flex-1 min-w-0 space-y-1.5">
+                <span className="flex-1 min-w-0 space-y-1.5 print:space-y-1">
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-bold text-ink">{action.title}</span>
                     <span className="text-xs font-bold text-epm-primary tabular-nums whitespace-nowrap">
