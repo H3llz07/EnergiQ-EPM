@@ -103,6 +103,9 @@ export function TechnicalGuideModal({ open, onClose }: TechnicalGuideModalProps)
             role="dialog"
             aria-modal="true"
             aria-labelledby="tech-guide-title"
+            data-lenis-prevent=""
+            data-lenis-prevent-wheel=""
+            data-lenis-prevent-touch=""
             initial={{ opacity: 0, y: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.98 }}

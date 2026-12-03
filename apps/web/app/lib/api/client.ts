@@ -16,6 +16,9 @@ export type SegmentSummary = components["schemas"]["SegmentSummary"];
 export type RiskDistributionItem = components["schemas"]["RiskDistributionItem"];
 export type PortfolioSummaryResponse = components["schemas"]["PortfolioSummaryResponse"];
 export type HouseholdListResponse = components["schemas"]["HouseholdListResponse"];
+export type CampaignSendHourBin = components["schemas"]["CampaignSendHourBin"];
+export type CampaignNotificationItem = components["schemas"]["CampaignNotificationItem"];
+export type CampaignStudioResponse = components["schemas"]["CampaignStudioResponse"];
 export type ElNinoSimulateRequest = components["schemas"]["ElNinoSimulateRequest"];
 export type HourlyElNinoPoint = components["schemas"]["HourlyElNinoPoint"];
 export type ConfidenceInterval90 = components["schemas"]["ConfidenceInterval90"];
@@ -36,6 +39,9 @@ export type HouseholdExplainResponse = components["schemas"]["HouseholdExplainRe
 
 export type HouseholdsQueryParams = NonNullable<
   paths["/api/portfolio/households"]["get"]["parameters"]["query"]
+>;
+export type CampaignQueryParams = NonNullable<
+  paths["/api/portfolio/campaign"]["get"]["parameters"]["query"]
 >;
 
 export class ApiError extends Error {
@@ -121,6 +127,18 @@ export const apiClient = {
     );
   },
 
+  async getPortfolioCampaign(
+    params: CampaignQueryParams = {},
+    signal?: AbortSignal,
+  ): Promise<CampaignStudioResponse> {
+    return unwrap(
+      await rawClient.GET("/api/portfolio/campaign", {
+        params: { query: params },
+        signal,
+      }),
+    );
+  },
+
   async simulateElNino(
     payload: ElNinoSimulateRequest,
     signal?: AbortSignal,
@@ -183,5 +201,22 @@ export const apiClient = {
 
   getPortfolioCsvUrl(): string {
     return `${getApiBaseUrl()}/api/exports/portafolio.csv`;
+  },
+
+  getCampaignCsvUrl(params: CampaignQueryParams = {}): string {
+    const sp = new URLSearchParams();
+    if (params.segment) sp.set("segment", params.segment);
+    if (params.min_ice !== undefined && params.min_ice !== null) {
+      sp.set("min_ice", String(params.min_ice));
+    }
+    if (params.max_ice !== undefined && params.max_ice !== null) {
+      sp.set("max_ice", String(params.max_ice));
+    }
+    if (params.risk_level) sp.set("risk_level", params.risk_level);
+    if (params.search) sp.set("search", params.search);
+    if (params.zero_cost_only) sp.set("zero_cost_only", "true");
+    if (params.creg_band) sp.set("creg_band", params.creg_band);
+    const qs = sp.toString();
+    return `${getApiBaseUrl()}/api/exports/campaign.csv${qs ? `?${qs}` : ""}`;
   },
 };

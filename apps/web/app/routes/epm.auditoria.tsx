@@ -2,8 +2,11 @@ import { useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
+  Cpu,
   Database,
+  FlaskConical,
   GitCompareArrows,
   Layers,
   Scale,
@@ -281,7 +284,9 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                 ? "auditoria_correlaciones"
                 : activeTab === "supuestos"
                   ? "auditoria_supuestos"
-                  : "auditoria_modelos") satisfies GlossarySectionId
+                  : activeTab === "escalabilidad"
+                    ? "auditoria_escalabilidad"
+                    : "auditoria_modelos") satisfies GlossarySectionId
             }
           />
         }
@@ -1085,6 +1090,144 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                     </details>
                   )}
                 </section>
+              ),
+            },
+            {
+              id: "escalabilidad",
+              label: "Escalabilidad y Fase 2",
+              badge: "M&V + IA",
+              content: (
+                <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+                  <section className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <FlaskConical className="size-4 text-epm-deep" aria-hidden="true" />
+                          <h2 className="text-base font-bold text-ink">
+                            Piloto Causal M&amp;V (IPMVP Opción C / RCT + DiD)
+                          </h2>
+                          <ConceptHintButton
+                            conceptId="mv_pilot_ipmvp"
+                            sectionId="auditoria_escalabilidad"
+                          />
+                        </div>
+                        <p className="text-xs text-ink-muted mt-1">
+                          Del potencial simulado al ahorro medido en medidor principal AMI durante
+                          3–6 meses con ajuste climático CDD/HDD y estratificación 24h.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
+                      <div className="rounded-xl border border-border-epm bg-canvas p-3">
+                        <p className="text-[11px] text-ink-muted">CV pico real</p>
+                        <p className="font-bold text-ink mt-0.5">0,17</p>
+                      </div>
+                      <div className="rounded-xl border border-border-epm bg-canvas p-3">
+                        <p className="text-[11px] text-ink-muted">Potencia / α</p>
+                        <p className="font-bold text-ink mt-0.5">80% · 0,05</p>
+                      </div>
+                      <div className="rounded-xl border border-border-epm bg-canvas p-3">
+                        <p className="text-[11px] text-ink-muted">Atrición</p>
+                        <p className="font-bold text-ink mt-0.5">+15%</p>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs tabular-nums">
+                        <thead>
+                          <tr className="border-b border-border-epm text-ink-muted">
+                            <th className="py-2 pe-3 font-semibold">Protocolo</th>
+                            <th className="py-2 pe-3 font-semibold">MDE</th>
+                            <th className="py-2 pe-3 font-semibold">Por brazo</th>
+                            <th className="py-2 font-semibold">Total muestra</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border-epm/70">
+                          <tr>
+                            <td className="py-2.5 pe-3 font-medium text-ink">
+                              IPMVP Opción C + DiD
+                            </td>
+                            <td className="py-2.5 pe-3 text-ink-muted">10%</td>
+                            <td className="py-2.5 pe-3 text-ink-muted">55 hogares</td>
+                            <td className="py-2.5 font-bold text-epm-primary">110 hogares</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2.5 pe-3 font-medium text-ink">
+                              IPMVP Opción C + DiD
+                            </td>
+                            <td className="py-2.5 pe-3 text-ink-muted">8%</td>
+                            <td className="py-2.5 pe-3 text-ink-muted">85 hogares</td>
+                            <td className="py-2.5 font-bold text-epm-primary">170 hogares</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2.5 pe-3 font-medium text-ink">
+                              IPMVP Opción C + DiD
+                            </td>
+                            <td className="py-2.5 pe-3 text-ink-muted">5%</td>
+                            <td className="py-2.5 pe-3 text-ink-muted">216 hogares</td>
+                            <td className="py-2.5 font-bold text-epm-deep">432 hogares</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  <section className="lg:col-span-6 rounded-2xl border border-[#CBE5D6] bg-epm-tint/30 p-5 space-y-4 shadow-[var(--shadow-card)] flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Cpu className="size-4 text-epm-deep" aria-hidden="true" />
+                          <h2 className="text-base font-bold text-ink">
+                            Fase 2: Copiloto IA On-Premise sobre OpenAPI (Sec. 13)
+                          </h2>
+                          <ConceptHintButton
+                            conceptId="phase2_local_agent"
+                            sectionId="auditoria_escalabilidad"
+                            align="end"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-xs text-ink-muted leading-relaxed">
+                        Hoy EnergiQ garantiza cero alucinaciones con motor determinista local; la
+                        capa FastAPI OpenAPI ya habilita conectar un modelo SLM corporativo dentro
+                        de EPM sin enviar datos a la nube.
+                      </p>
+                    </div>
+
+                    <div className="grid sm:grid-cols-3 gap-2.5 items-stretch text-xs">
+                      <div className="rounded-xl border border-border-epm bg-surface p-3 space-y-1">
+                        <p className="font-bold text-epm-deep">1. Core Local</p>
+                        <p className="text-[11px] text-ink-muted leading-snug">
+                          Artefactos Parquet/JSON auditados y reglas deterministas en{" "}
+                          <code>src/energiq/</code>.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-border-epm bg-surface p-3 space-y-1">
+                        <p className="font-bold text-epm-deep">2. FastAPI OpenAPI</p>
+                        <p className="text-[11px] text-ink-muted leading-snug">
+                          Herramientas tipadas (cartera, CREG, El Niño, simulador y campaña CSV).
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#CBE5D6] bg-surface p-3 space-y-1">
+                        <p className="font-bold text-epm-primary">3. SLM On-Premise</p>
+                        <p className="text-[11px] text-ink-muted leading-snug">
+                          Tool-calling para gestor EPM y asesor App EPM con cifras verificables.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-epm-deep inline-flex items-center gap-1.5">
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                        <span>0 bytes a la nube · Cero alucinaciones numéricas (Sec. 13)</span>
+                      </span>
+                      <span className="text-ink-muted font-medium">
+                        Especificación en docs/08
+                      </span>
+                    </div>
+                  </section>
+                </div>
               ),
             },
           ] satisfies SectionTabItem[]

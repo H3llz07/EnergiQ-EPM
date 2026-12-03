@@ -262,6 +262,14 @@ describe("EQ-28 Block A audit, CREG 101 120 and 5-pillar impact UI", () => {
       screen.getByText(/Fuentes Regulatorias y Sectoriales \(2022–2026\)/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Resolución CREG 101 120 de 2026/i)).toBeInTheDocument();
+
+    // 6. Escalabilidad y Fase 2 tab: Piloto M&V IPMVP + Copiloto IA On-Premise
+    await user.click(screen.getByRole("tab", { name: /Escalabilidad y Fase 2/i }));
+    expect(screen.getByText(/Piloto Causal M&V \(IPMVP Opción C \/ RCT \+ DiD\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/110 hogares/i)).toBeInTheDocument();
+    expect(screen.getByText(/170 hogares/i)).toBeInTheDocument();
+    expect(screen.getByText(/432 hogares/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fase 2: Copiloto IA On-Premise sobre OpenAPI/i)).toBeInTheDocument();
   });
 
   it("EpmIndexRoute renders CREG 101 120 KPI, segment COP savings, and 5-pillar impact matrix", () => {

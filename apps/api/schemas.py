@@ -189,6 +189,14 @@ class HouseholdSummaryItem(BaseModel):
     potential_saving_kwh: float
     potential_saving_cop: float
     coverage_status: str
+    personal_peak_hour: int | None = None
+    creg_band: str | None = None
+    top_offer_id: str | None = None
+    top_offer_title: str | None = None
+    top_offer_cost_cop: int | None = None
+    top_offer_payback_months: int | None = None
+    zero_cost_offers_count: int = 0
+    zero_cost_saving_cop_month: float = 0.0
 
 
 class HouseholdListResponse(BaseModel):
@@ -197,6 +205,42 @@ class HouseholdListResponse(BaseModel):
     page: int
     page_size: int
     items: list[HouseholdSummaryItem]
+
+
+class CampaignSendHourBin(BaseModel):
+    hour: int
+    hour_label: str
+    count: int
+
+
+class CampaignNotificationItem(BaseModel):
+    household_id: str
+    segment_label: str
+    priority_tier: str
+    creg_band: str | None = None
+    tariff_risk_level: RiskLevel
+    personal_peak_hour: int | None = None
+    optimal_send_hour: int
+    send_window_label: str
+    offer_id: str | None = None
+    offer_title: str
+    estimated_cost_cop: int = 0
+    payback_months: int | None = None
+    expected_saving_kwh_month: float = 0.0
+    expected_saving_cop_month: float = 0.0
+    push_title: str
+    push_body: str
+
+
+class CampaignStudioResponse(BaseModel):
+    dataset_mode: DatasetMode
+    total_households: int
+    zero_cost_households: int
+    creg_surcharge_households: int
+    total_expected_saving_kwh_month: float
+    total_expected_saving_cop_month: float
+    send_hour_distribution: list[CampaignSendHourBin] = Field(default_factory=list)
+    items: list[CampaignNotificationItem] = Field(default_factory=list)
 
 
 class ElNinoSimulateRequest(BaseModel):
@@ -248,6 +292,10 @@ class ElNinoSimulationResponse(BaseModel):
     cohort_creg_surcharge_households: int = 0
     creg_surcharge_cop_avoided: float = 0.0
     equivalent_peak_homes: int = 0
+    hydro_water_preserved_m3: float = 0.0
+    hydro_olympic_pools_equiv: float = 0.0
+    co2_avoided_tons_marginal: float = 0.0
+    co2_avoided_tons_sin_avg: float = 0.0
     segment_contributions: list[ElNinoSegmentContribution] = Field(default_factory=list)
     peak_hours: list[int]
     hourly_curve: list[HourlyElNinoPoint]

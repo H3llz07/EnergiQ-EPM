@@ -137,6 +137,202 @@
         "title": "BillingAmiReconciliation",
         "type": "object"
       },
+      "CampaignNotificationItem": {
+        "properties": {
+          "creg_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creg Band"
+          },
+          "estimated_cost_cop": {
+            "default": 0,
+            "title": "Estimated Cost Cop",
+            "type": "integer"
+          },
+          "expected_saving_cop_month": {
+            "default": 0.0,
+            "title": "Expected Saving Cop Month",
+            "type": "number"
+          },
+          "expected_saving_kwh_month": {
+            "default": 0.0,
+            "title": "Expected Saving Kwh Month",
+            "type": "number"
+          },
+          "household_id": {
+            "title": "Household Id",
+            "type": "string"
+          },
+          "offer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Id"
+          },
+          "offer_title": {
+            "title": "Offer Title",
+            "type": "string"
+          },
+          "optimal_send_hour": {
+            "title": "Optimal Send Hour",
+            "type": "integer"
+          },
+          "payback_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payback Months"
+          },
+          "personal_peak_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Peak Hour"
+          },
+          "priority_tier": {
+            "title": "Priority Tier",
+            "type": "string"
+          },
+          "push_body": {
+            "title": "Push Body",
+            "type": "string"
+          },
+          "push_title": {
+            "title": "Push Title",
+            "type": "string"
+          },
+          "segment_label": {
+            "title": "Segment Label",
+            "type": "string"
+          },
+          "send_window_label": {
+            "title": "Send Window Label",
+            "type": "string"
+          },
+          "tariff_risk_level": {
+            "enum": [
+              "bajo",
+              "medio",
+              "alto"
+            ],
+            "title": "Tariff Risk Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "household_id",
+          "segment_label",
+          "priority_tier",
+          "tariff_risk_level",
+          "optimal_send_hour",
+          "send_window_label",
+          "offer_title",
+          "push_title",
+          "push_body"
+        ],
+        "title": "CampaignNotificationItem",
+        "type": "object"
+      },
+      "CampaignSendHourBin": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "hour_label": {
+            "title": "Hour Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hour",
+          "hour_label",
+          "count"
+        ],
+        "title": "CampaignSendHourBin",
+        "type": "object"
+      },
+      "CampaignStudioResponse": {
+        "properties": {
+          "creg_surcharge_households": {
+            "title": "Creg Surcharge Households",
+            "type": "integer"
+          },
+          "dataset_mode": {
+            "enum": [
+              "synthetic_demo",
+              "epm_real"
+            ],
+            "title": "Dataset Mode",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignNotificationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "send_hour_distribution": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignSendHourBin"
+            },
+            "title": "Send Hour Distribution",
+            "type": "array"
+          },
+          "total_expected_saving_cop_month": {
+            "title": "Total Expected Saving Cop Month",
+            "type": "number"
+          },
+          "total_expected_saving_kwh_month": {
+            "title": "Total Expected Saving Kwh Month",
+            "type": "number"
+          },
+          "total_households": {
+            "title": "Total Households",
+            "type": "integer"
+          },
+          "zero_cost_households": {
+            "title": "Zero Cost Households",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_mode",
+          "total_households",
+          "zero_cost_households",
+          "creg_surcharge_households",
+          "total_expected_saving_kwh_month",
+          "total_expected_saving_cop_month"
+        ],
+        "title": "CampaignStudioResponse",
+        "type": "object"
+      },
       "ConfidenceInterval90": {
         "properties": {
           "lower": {
@@ -570,6 +766,16 @@
               }
             ]
           },
+          "co2_avoided_tons_marginal": {
+            "default": 0.0,
+            "title": "Co2 Avoided Tons Marginal",
+            "type": "number"
+          },
+          "co2_avoided_tons_sin_avg": {
+            "default": 0.0,
+            "title": "Co2 Avoided Tons Sin Avg",
+            "type": "number"
+          },
           "cohort_avoided_peak_mw": {
             "title": "Cohort Avoided Peak Mw",
             "type": "number"
@@ -616,6 +822,16 @@
             },
             "title": "Hourly Curve",
             "type": "array"
+          },
+          "hydro_olympic_pools_equiv": {
+            "default": 0.0,
+            "title": "Hydro Olympic Pools Equiv",
+            "type": "number"
+          },
+          "hydro_water_preserved_m3": {
+            "default": 0.0,
+            "title": "Hydro Water Preserved M3",
+            "type": "number"
           },
           "peak_hours": {
             "items": {
@@ -1362,6 +1578,17 @@
             "title": "Coverage Status",
             "type": "string"
           },
+          "creg_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creg Band"
+          },
           "household_id": {
             "title": "Household Id",
             "type": "string"
@@ -1380,6 +1607,17 @@
           "monthly_kwh": {
             "title": "Monthly Kwh",
             "type": "number"
+          },
+          "personal_peak_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Peak Hour"
           },
           "potential_saving_cop": {
             "title": "Potential Saving Cop",
@@ -1408,6 +1646,60 @@
           },
           "tariff_risk_score": {
             "title": "Tariff Risk Score",
+            "type": "number"
+          },
+          "top_offer_cost_cop": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Offer Cost Cop"
+          },
+          "top_offer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Offer Id"
+          },
+          "top_offer_payback_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Offer Payback Months"
+          },
+          "top_offer_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Offer Title"
+          },
+          "zero_cost_offers_count": {
+            "default": 0,
+            "title": "Zero Cost Offers Count",
+            "type": "integer"
+          },
+          "zero_cost_saving_cop_month": {
+            "default": 0.0,
+            "title": "Zero Cost Saving Cop Month",
             "type": "number"
           }
         },
@@ -2164,6 +2456,159 @@
         ]
       }
     },
+    "/api/exports/campaign.csv": {
+      "get": {
+        "operationId": "export_campaign_csv_api_exports_campaign_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "segment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk_level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bajo",
+                    "medio",
+                    "alto"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zero_cost_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Zero Cost Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "creg_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "credito_lt_90",
+                    "neutral_90_110",
+                    "recargo_gt_110"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Creg Band"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Campaign Csv",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
     "/api/exports/el-nino.csv": {
       "get": {
         "operationId": "export_el_nino_csv_api_exports_el_nino_csv_get",
@@ -2370,6 +2815,160 @@
         ]
       }
     },
+    "/api/portfolio/campaign": {
+      "get": {
+        "operationId": "get_portfolio_campaign_api_portfolio_campaign_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "segment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_ice",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Ice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk_level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bajo",
+                    "medio",
+                    "alto"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zero_cost_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Zero Cost Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "creg_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "credito_lt_90",
+                    "neutral_90_110",
+                    "recargo_gt_110"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Creg Band"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignStudioResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Portfolio Campaign",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
     "/api/portfolio/el-nino/simulate": {
       "post": {
         "operationId": "simulate_el_nino_portfolio_api_portfolio_el_nino_simulate_post",
@@ -2503,6 +3102,37 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zero_cost_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Zero Cost Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "creg_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "credito_lt_90",
+                    "neutral_90_110",
+                    "recargo_gt_110"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Creg Band"
             }
           },
           {

@@ -227,6 +227,10 @@ describe("Block B Issue #31: El Nino COP/CREG 101 120, full assumptions, 24h pea
       cohort_creg_surcharge_households: 34091,
       creg_surcharge_cop_avoided: 122588128,
       equivalent_peak_homes: 4800,
+      hydro_water_preserved_m3: 293942,
+      hydro_olympic_pools_equiv: 117.6,
+      co2_avoided_tons_marginal: 682.9,
+      co2_avoided_tons_sin_avg: 244.6,
       segment_contributions: [],
       peak_hours: [18, 19, 20],
       hourly_curve: Array.from({ length: 24 }, (_, h) => ({
@@ -248,6 +252,9 @@ describe("Block B Issue #31: El Nino COP/CREG 101 120, full assumptions, 24h pea
     expect(screen.getByText(/122,6 M/i)).toBeInTheDocument();
     expect(screen.getByText(/están exentos de recargo/i)).toBeInTheDocument();
     expect(screen.getAllByText(/PREPAGO/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Agua útil preservada/i)).toBeInTheDocument();
+    expect(screen.getByText(/293\.942 m³/i)).toBeInTheDocument();
+    expect(screen.getByText(/682,9 tCO₂eq/i)).toBeInTheDocument();
   });
 
   it("displays both personal 24h peak and SIN peak window inside HourlyCurveChart", () => {
@@ -307,5 +314,11 @@ describe("Block B Issue #31: El Nino COP/CREG 101 120, full assumptions, 24h pea
         screen.getByText("Señal NILM: Ducha eléctrica / picos térmicos cortos"),
       ).toBeInTheDocument();
     });
+
+    expect(screen.getByRole("button", { name: /Activar solo inversión \$0/i })).toBeInTheDocument();
+    expect(screen.getByText(/Inversión \$0 · Retorno inmediato/i)).toBeInTheDocument();
+    const pushPreview = screen.getByLabelText(/Vista previa de notificación App EPM/i);
+    expect(pushPreview).toHaveClass("no-print");
+    expect(pushPreview).toHaveTextContent(/Evita recargo CREG antes de las 14:00/i);
   });
 });

@@ -131,7 +131,13 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
         </div>
       )}
 
-      <nav aria-label="Principal" className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
+      <nav
+        aria-label="Principal"
+        data-lenis-prevent=""
+        data-lenis-prevent-wheel=""
+        data-lenis-prevent-touch=""
+        className="flex-1 px-3 py-4 space-y-6 overflow-y-auto overscroll-contain"
+      >
         {!isHouseholdMode ? (
           <div className="space-y-1">
             {!collapsed && (

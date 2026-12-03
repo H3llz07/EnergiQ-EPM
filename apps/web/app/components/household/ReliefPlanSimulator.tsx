@@ -15,6 +15,7 @@ interface ReliefPlanSimulatorProps {
   selectedOfferIds: string[];
   simResult: HouseholdSimulationResponse | null;
   onToggleOffer: (offerId: string) => void;
+  onSelectZeroCostOnly?: () => void;
 }
 
 export function ReliefPlanSimulator({
@@ -22,11 +23,13 @@ export function ReliefPlanSimulator({
   selectedOfferIds,
   simResult,
   onToggleOffer,
+  onSelectZeroCostOnly,
 }: ReliefPlanSimulatorProps) {
   const { peakWindowText } = getPeakWindowMeta(household.peak_hours);
   const nilmLabelsByKey = new Map(
     household.end_uses.layer_2_orientative.map((item) => [item.key, item.label]),
   );
+  const hasZeroCostOffers = household.recommendations.some((rec) => rec.estimated_cost_cop === 0);
   const animatedSavingCop = useAnimatedNumber(simResult?.saving_cop_month ?? 0);
   const animatedNewBill = useAnimatedNumber(simResult?.new_estimated_bill_cop ?? 0);
   const animatedProjectedIce = useAnimatedNumber(
@@ -40,12 +43,24 @@ export function ReliefPlanSimulator({
       className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-3 space-y-5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base sm:text-lg font-bold text-ink">
-            Tu plan de alivio mensual (hasta 3 acciones priorizadas)
-          </h2>
-          <ConceptHintButton conceptId="vpp_portfolio" sectionId="hogar_alivio" />
-          <ConceptHintButton conceptId="overlap_damping" sectionId="hogar_alivio" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-ink">
+              Tu plan de alivio mensual (hasta 3 acciones priorizadas)
+            </h2>
+            <ConceptHintButton conceptId="vpp_portfolio" sectionId="hogar_alivio" />
+            <ConceptHintButton conceptId="overlap_damping" sectionId="hogar_alivio" />
+            <ConceptHintButton conceptId="payback_zero_cost" sectionId="hogar_alivio" />
+          </div>
+          {hasZeroCostOffers && onSelectZeroCostOnly && (
+            <button
+              type="button"
+              onClick={onSelectZeroCostOnly}
+              className="no-print inline-flex items-center gap-1 rounded-full border border-[#CBE5D6] bg-epm-tint px-3 py-1 text-[11px] font-semibold text-epm-deep hover:bg-epm-primary hover:text-white transition-colors"
+            >
+              <span>Activar solo inversión $0</span>
+            </button>
+          )}
         </div>
         <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
           Activa o desactiva acciones según las señales de tu hogar para simular tu nueva factura y
@@ -159,8 +174,10 @@ export function ReliefPlanSimulator({
                     )}
                     <span className="rounded-full bg-canvas border border-border-epm px-2 py-0.5 font-medium text-ink-muted tabular-nums">
                       {action.estimated_cost_cop === 0
-                        ? "Sin costo inicial"
-                        : `Inversión ref. ${formatCop(action.estimated_cost_cop)}`}
+                        ? "Inversión $0 · Retorno inmediato"
+                        : action.saving_cop_month > 0
+                          ? `Inversión ref. ${formatCop(action.estimated_cost_cop)} · Payback ≈ ${Math.ceil(action.estimated_cost_cop / action.saving_cop_month)} meses`
+                          : `Inversión ref. ${formatCop(action.estimated_cost_cop)}`}
                     </span>
                   </span>
                   <span className="block text-xs text-ink-muted leading-relaxed">

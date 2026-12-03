@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowUpRight, Download, Scale, ShieldAlert, Sun } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Download, Droplets, Leaf, Scale, ShieldAlert, Sun } from "lucide-react";
 import { m } from "motion/react";
 import { Link } from "react-router";
 import {
@@ -430,6 +430,66 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
       </div>
+
+      {/* Equivalencia Hidrológica (Nare–Guatapé) y Despacho Térmico Evitado (UPME 000085/2026) */}
+      <section
+        aria-label="Equivalencia hidrológica y emisiones térmicas evitadas"
+        className="rounded-2xl border border-[#CBE5D6] bg-epm-tint/35 p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm sm:text-base font-bold text-ink">
+              Equivalencia sistémica: Recurso hídrico (Nare–Guatapé) y CO₂ evitado
+            </h2>
+            <ConceptHintButton conceptId="hydro_thermal_equiv" sectionId="epm_el_nino" />
+          </div>
+          <span className="inline-flex items-center rounded-full border border-[#CBE5D6] bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep">
+            Fuentes públicas XM / EPM / UPME 2026
+          </span>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-3.5">
+          <div className="rounded-xl border border-border-epm bg-surface p-4 flex items-start gap-3">
+            <div className="size-9 rounded-xl bg-epm-tint border border-[#CBE5D6] text-epm-deep flex items-center justify-center shrink-0">
+              <Droplets className="size-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-semibold text-ink-muted">
+                Agua útil preservada (Cadena Nare–Guatapé)
+              </p>
+              <p className="text-xl sm:text-2xl font-bold text-epm-deep tabular-nums">
+                {formatInt(result.hydro_water_preserved_m3 ?? 0)} m³{" "}
+                <span className="text-xs font-semibold text-ink-muted">
+                  (≈ {formatDec1(result.hydro_olympic_pools_equiv ?? 0)} piscinas olímpicas)
+                </span>
+              </p>
+              <p className="text-[11px] text-ink-muted leading-snug">
+                Factor de cadena 3,83 GWh/Mm³ (4.096 GWh útiles / 1.070,21 Mm³ en Peñol–Guatapé).
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border-epm bg-surface p-4 flex items-start gap-3">
+            <div className="size-9 rounded-xl bg-epm-tint border border-[#CBE5D6] text-epm-primary flex items-center justify-center shrink-0">
+              <Leaf className="size-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-semibold text-ink-muted">
+                Despacho térmico evitado (Res. UPME 000085 de 2026)
+              </p>
+              <p className="text-xl sm:text-2xl font-bold text-epm-primary tabular-nums">
+                {formatDec1(result.co2_avoided_tons_marginal ?? 0)} tCO₂eq{" "}
+                <span className="text-xs font-semibold text-ink-muted">
+                  (piso SIN: {formatDec1(result.co2_avoided_tons_sin_avg ?? 0)} tCO₂eq)
+                </span>
+              </p>
+              <p className="text-[11px] text-ink-muted leading-snug">
+                Margen eficiencia UPME 0,607 tCO₂eq/MWh vs. promedio SIN El Niño 0,21742 tCO₂eq/MWh.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Balanced 4/8 Row: Sliders & Curve share equal height */}
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">

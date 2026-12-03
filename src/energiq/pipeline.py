@@ -129,6 +129,30 @@ EXTERNAL_REFERENCES_2026: list[dict[str, str]] = [
             "desplazamiento a valle (65%) y conservación neta (35%)."
         ),
     },
+    {
+        "decision_area": "Equivalencia hídrica de ahorro El Niño (Cadena Nare–Guatapé)",
+        "entity": "XM / EPM / CAC",
+        "document": "Especificación técnica y reservas útiles Embalse El Peñol–Guatapé",
+        "source_domain": "xm.com.co",
+        "year": "2024–2026",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "4.096 GWh útiles sobre 1.070,21 Mm³ establecen factor de cadena 3,83 GWh/Mm³ "
+            "para traducir GWh ahorrados a m³ de agua preservada."
+        ),
+    },
+    {
+        "decision_area": "Despacho térmico y emisiones evitadas en el SIN (tCO₂eq/MWh)",
+        "entity": "UPME / XM",
+        "document": "Resolución UPME 000085 de 2026 (Factores de Emisión del SIN 2024)",
+        "source_domain": "upme.gov.co",
+        "year": "2026",
+        "consulted_at": "2026-12-02",
+        "justification": (
+            "Adopta 0,21742 tCO₂eq/MWh promedio SIN (+22,83% en El Niño 2024) y "
+            "0,607 tCO₂eq/MWh de margen combinado para proyectos de eficiencia energética."
+        ),
+    },
 ]
 
 

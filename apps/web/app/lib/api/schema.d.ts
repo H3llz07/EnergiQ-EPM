@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exports/campaign.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Campaign Csv */
+        get: operations["export_campaign_csv_api_exports_campaign_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exports/el-nino.csv": {
         parameters: {
             query?: never;
@@ -117,6 +134,23 @@ export interface paths {
         put?: never;
         /** Simulate Household */
         post: operations["simulate_household_api_households__household_id__simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio Campaign */
+        get: operations["get_portfolio_campaign_api_portfolio_campaign_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -245,6 +279,84 @@ export interface components {
             p25_ratio?: number | null;
             /** P75 Ratio */
             p75_ratio?: number | null;
+        };
+        /** CampaignNotificationItem */
+        CampaignNotificationItem: {
+            /** Creg Band */
+            creg_band?: string | null;
+            /**
+             * Estimated Cost Cop
+             * @default 0
+             */
+            estimated_cost_cop: number;
+            /**
+             * Expected Saving Cop Month
+             * @default 0
+             */
+            expected_saving_cop_month: number;
+            /**
+             * Expected Saving Kwh Month
+             * @default 0
+             */
+            expected_saving_kwh_month: number;
+            /** Household Id */
+            household_id: string;
+            /** Offer Id */
+            offer_id?: string | null;
+            /** Offer Title */
+            offer_title: string;
+            /** Optimal Send Hour */
+            optimal_send_hour: number;
+            /** Payback Months */
+            payback_months?: number | null;
+            /** Personal Peak Hour */
+            personal_peak_hour?: number | null;
+            /** Priority Tier */
+            priority_tier: string;
+            /** Push Body */
+            push_body: string;
+            /** Push Title */
+            push_title: string;
+            /** Segment Label */
+            segment_label: string;
+            /** Send Window Label */
+            send_window_label: string;
+            /**
+             * Tariff Risk Level
+             * @enum {string}
+             */
+            tariff_risk_level: "bajo" | "medio" | "alto";
+        };
+        /** CampaignSendHourBin */
+        CampaignSendHourBin: {
+            /** Count */
+            count: number;
+            /** Hour */
+            hour: number;
+            /** Hour Label */
+            hour_label: string;
+        };
+        /** CampaignStudioResponse */
+        CampaignStudioResponse: {
+            /** Creg Surcharge Households */
+            creg_surcharge_households: number;
+            /**
+             * Dataset Mode
+             * @enum {string}
+             */
+            dataset_mode: "synthetic_demo" | "epm_real";
+            /** Items */
+            items?: components["schemas"]["CampaignNotificationItem"][];
+            /** Send Hour Distribution */
+            send_hour_distribution?: components["schemas"]["CampaignSendHourBin"][];
+            /** Total Expected Saving Cop Month */
+            total_expected_saving_cop_month: number;
+            /** Total Expected Saving Kwh Month */
+            total_expected_saving_kwh_month: number;
+            /** Total Households */
+            total_households: number;
+            /** Zero Cost Households */
+            zero_cost_households: number;
         };
         /** ConfidenceInterval90 */
         ConfidenceInterval90: {
@@ -436,6 +548,16 @@ export interface components {
             /** Assumptions */
             assumptions: string[];
             avoided_peak_mw_ci90?: components["schemas"]["ConfidenceInterval90"] | null;
+            /**
+             * Co2 Avoided Tons Marginal
+             * @default 0
+             */
+            co2_avoided_tons_marginal: number;
+            /**
+             * Co2 Avoided Tons Sin Avg
+             * @default 0
+             */
+            co2_avoided_tons_sin_avg: number;
             /** Cohort Avoided Peak Mw */
             cohort_avoided_peak_mw: number;
             /**
@@ -469,6 +591,16 @@ export interface components {
             equivalent_peak_homes: number;
             /** Hourly Curve */
             hourly_curve: components["schemas"]["HourlyElNinoPoint"][];
+            /**
+             * Hydro Olympic Pools Equiv
+             * @default 0
+             */
+            hydro_olympic_pools_equiv: number;
+            /**
+             * Hydro Water Preserved M3
+             * @default 0
+             */
+            hydro_water_preserved_m3: number;
             /** Peak Hours */
             peak_hours: number[];
             /** Preset */
@@ -795,12 +927,16 @@ export interface components {
         HouseholdSummaryItem: {
             /** Coverage Status */
             coverage_status: string;
+            /** Creg Band */
+            creg_band?: string | null;
             /** Household Id */
             household_id: string;
             /** Ice Score */
             ice_score?: number | null;
             /** Monthly Kwh */
             monthly_kwh: number;
+            /** Personal Peak Hour */
+            personal_peak_hour?: number | null;
             /** Potential Saving Cop */
             potential_saving_cop: number;
             /** Potential Saving Kwh */
@@ -816,6 +952,24 @@ export interface components {
             tariff_risk_level: "bajo" | "medio" | "alto";
             /** Tariff Risk Score */
             tariff_risk_score: number;
+            /** Top Offer Cost Cop */
+            top_offer_cost_cop?: number | null;
+            /** Top Offer Id */
+            top_offer_id?: string | null;
+            /** Top Offer Payback Months */
+            top_offer_payback_months?: number | null;
+            /** Top Offer Title */
+            top_offer_title?: string | null;
+            /**
+             * Zero Cost Offers Count
+             * @default 0
+             */
+            zero_cost_offers_count: number;
+            /**
+             * Zero Cost Saving Cop Month
+             * @default 0
+             */
+            zero_cost_saving_cop_month: number;
         };
         /** IceHistogramBin */
         IceHistogramBin: {
@@ -1136,6 +1290,44 @@ export interface operations {
             };
         };
     };
+    export_campaign_csv_api_exports_campaign_csv_get: {
+        parameters: {
+            query?: {
+                segment?: string | null;
+                min_ice?: number | null;
+                max_ice?: number | null;
+                risk_level?: ("bajo" | "medio" | "alto") | null;
+                search?: string | null;
+                zero_cost_only?: boolean;
+                creg_band?: ("credito_lt_90" | "neutral_90_110" | "recargo_gt_110") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_el_nino_csv_api_exports_el_nino_csv_get: {
         parameters: {
             query?: never;
@@ -1300,6 +1492,43 @@ export interface operations {
             };
         };
     };
+    get_portfolio_campaign_api_portfolio_campaign_get: {
+        parameters: {
+            query?: {
+                segment?: string | null;
+                min_ice?: number | null;
+                max_ice?: number | null;
+                risk_level?: ("bajo" | "medio" | "alto") | null;
+                search?: string | null;
+                zero_cost_only?: boolean;
+                creg_band?: ("credito_lt_90" | "neutral_90_110" | "recargo_gt_110") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignStudioResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     simulate_el_nino_portfolio_api_portfolio_el_nino_simulate_post: {
         parameters: {
             query?: never;
@@ -1341,6 +1570,8 @@ export interface operations {
                 max_ice?: number | null;
                 risk_level?: ("bajo" | "medio" | "alto") | null;
                 search?: string | null;
+                zero_cost_only?: boolean;
+                creg_band?: ("credito_lt_90" | "neutral_90_110" | "recargo_gt_110") | null;
                 sort_by?: "ice_score" | "tariff_risk_score" | "monthly_kwh" | "potential_saving_cop" | "potential_saving_kwh" | "household_id";
                 sort_dir?: "asc" | "desc";
                 page?: number;

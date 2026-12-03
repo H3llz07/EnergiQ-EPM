@@ -278,6 +278,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 25,
           potential_saving_cop: 22000,
           coverage_status: "sufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
         {
           household_id: "HH_0002",
@@ -290,6 +292,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 12,
           potential_saving_cop: 10500,
           coverage_status: "sufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
       ],
     };
@@ -377,6 +381,10 @@ describe("EnergiQ Frontend Critical Flows", () => {
       cohort_creg_surcharge_households: 9000,
       creg_surcharge_cop_avoided: 420000000,
       equivalent_peak_homes: 24500,
+      hydro_water_preserved_m3: 1567680,
+      hydro_olympic_pools_equiv: 627.1,
+      co2_avoided_tons_marginal: 3642.0,
+      co2_avoided_tons_sin_avg: 1304.5,
       segment_contributions: [],
       peak_hours: [18, 19, 20],
       hourly_curve: Array.from({ length: 24 }, (_, h) => ({
@@ -420,6 +428,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 0,
           potential_saving_cop: 0,
           coverage_status: "insufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
       ],
     };
@@ -767,6 +777,10 @@ describe("EnergiQ Frontend Critical Flows", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /Guía técnica/i });
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("data-lenis-prevent");
+    expect(dialog).toHaveAttribute("data-lenis-prevent-wheel");
+    expect(dialog).toHaveAttribute("data-lenis-prevent-touch");
+    expect(dialog).toHaveClass("overflow-y-auto", "overscroll-contain");
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -854,6 +868,10 @@ describe("EnergiQ Frontend Critical Flows", () => {
       cohort_creg_surcharge_households: 34091,
       creg_surcharge_cop_avoided: 122588128,
       equivalent_peak_homes: 26000,
+      hydro_water_preserved_m3: 1881226,
+      hydro_olympic_pools_equiv: 752.5,
+      co2_avoided_tons_marginal: 4370.4,
+      co2_avoided_tons_sin_avg: 1565.4,
       segment_contributions: [
         {
           segment: "eficiente_estable",
@@ -962,6 +980,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 25,
           potential_saving_cop: 22000,
           coverage_status: "sufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
       ],
     });
@@ -1041,6 +1061,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 48,
           potential_saving_cop: 37943,
           coverage_status: "sufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
       ],
     };
@@ -1085,6 +1107,8 @@ describe("EnergiQ Frontend Critical Flows", () => {
           potential_saving_kwh: 48,
           potential_saving_cop: 37943,
           coverage_status: "sufficient",
+          zero_cost_offers_count: 0,
+          zero_cost_saving_cop_month: 0,
         },
       ],
     });
