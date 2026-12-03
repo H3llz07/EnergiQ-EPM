@@ -174,9 +174,9 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
         </div>
       </div>
 
-      <div className="h-[285px] min-h-[240px] w-full print:h-[220px]">
+      <div className="h-[350px] sm:h-[370px] min-h-[300px] w-full print:h-[220px]">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -12, bottom: 4 }}>
+          <ComposedChart data={chartData} margin={{ top: 28, right: 20, left: 4, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#E5ECE8" vertical={false} />
             <ReferenceArea
               x1={peakStartLabel}
@@ -194,7 +194,14 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
                 strokeDasharray="4 3"
                 label={{
                   value: `Pico personal ${personalPeakLabel}`,
-                  position: "insideTopRight",
+                  position: "top",
+                  offset: 10,
+                  dx:
+                    (household.personal_peak_hour ?? 12) >= 20
+                      ? -36
+                      : (household.personal_peak_hour ?? 12) <= 2
+                        ? 36
+                        : 0,
                   fill: "#0F4C5C",
                   fontSize: 11,
                   fontWeight: 700,
@@ -209,10 +216,12 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
               tickLine={false}
             />
             <YAxis
+              width={76}
+              domain={[0, (dataMax: number) => Number((Math.max(dataMax, 0.1) * 1.18).toFixed(2))]}
+              tickFormatter={(value: number) => `${value} kW`}
               tick={{ fontSize: 11, fill: "#52635B" }}
               axisLine={false}
               tickLine={false}
-              unit=" kW"
             />
             <Tooltip
               content={
@@ -226,7 +235,7 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
             <Legend
               verticalAlign="top"
               align="right"
-              wrapperStyle={{ fontSize: "12px", paddingBottom: "8px" }}
+              wrapperStyle={{ fontSize: "12px", paddingBottom: "18px" }}
               formatter={(value) =>
                 value === "kw"
                   ? `Hogar ${household.household_id} (kW)`

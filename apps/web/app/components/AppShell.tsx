@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BarChart3,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -34,14 +33,6 @@ const EPM_NAV_ITEMS = [
   { to: "/epm/el-nino", label: "Simulador El Niño", icon: Sun, end: false },
   { to: "/epm/clientes", label: "Cartera Prioritaria", icon: Users, end: false },
   { to: "/epm/auditoria", label: "Auditoría Metodológica", icon: ClipboardCheck, end: false },
-];
-
-const HOUSEHOLD_ANCHORS = [
-  { href: "#resumen-ice", label: "ICE y Riesgo Tarifario" },
-  { href: "#curva-24h", label: "Curva horaria 24h" },
-  { href: "#usos-finales", label: "Usos finales (2 capas)" },
-  { href: "#simulador-acciones", label: "Simulador de acciones" },
-  { href: "#explicador-local", label: "Explicador narrativo" },
 ];
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -99,13 +90,6 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
     } else if (target === "hogar" && !isHouseholdMode && targetHouseholdId) {
       navigate(`/hogar/${targetHouseholdId}`);
     }
-  };
-
-  const handleAnchorSelect = (href: string, isMobile: boolean) => {
-    if (isMobile) {
-      setMobileMenuOpen(false);
-    }
-    window.dispatchEvent(new CustomEvent("energiq:household-anchor", { detail: { href } }));
   };
 
   const renderNavContent = (collapsed: boolean, isMobile = false) => (
@@ -220,28 +204,6 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
                 </NavLink>
               )}
             </div>
-
-            {!collapsed && (
-              <div className="space-y-1">
-                <p className="px-3 pb-1 text-xs font-semibold text-ink-muted">
-                  Secciones de la ficha
-                </p>
-                <ul className="space-y-1">
-                  {HOUSEHOLD_ANCHORS.map((item) => (
-                    <li key={item.href}>
-                      <a
-                        href={item.href}
-                        onClick={() => handleAnchorSelect(item.href, isMobile)}
-                        className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-subtle transition-colors duration-150"
-                      >
-                        <BarChart3 className="size-3.5 text-epm-mid shrink-0" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         )}
       </nav>
@@ -333,7 +295,7 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
 
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="no-print sticky top-0 z-30 h-14 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <header className="no-print sticky top-0 z-40 h-14 bg-surface/95 backdrop-blur-xs border-b border-border-epm px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 ref={openMenuBtnRef}

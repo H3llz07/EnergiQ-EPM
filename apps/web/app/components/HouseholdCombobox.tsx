@@ -100,6 +100,11 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
     ? `${listId}-opt-${options[activeIndex].household_id}`
     : undefined;
 
+  useEffect(() => {
+    if (!open || !activeOptionId) return;
+    document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeOptionId]);
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -130,7 +135,10 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={SPRING_SNAPPY}
             onKeyDown={handleKeyDown}
-            className="absolute start-0 mt-1.5 w-80 max-w-[90vw] rounded-2xl border border-border-epm bg-surface shadow-lg z-40 p-2.5 space-y-2 origin-top-left"
+            data-lenis-prevent=""
+            data-lenis-prevent-wheel=""
+            data-lenis-prevent-touch=""
+            className="absolute start-0 top-full mt-1.5 w-80 max-w-[90vw] rounded-2xl border border-border-epm bg-surface shadow-lg z-30 p-2.5 space-y-2 origin-top-left overscroll-contain"
           >
           <div className="relative">
             <Search
@@ -156,7 +164,14 @@ export function HouseholdCombobox({ currentId, onSelect }: HouseholdComboboxProp
             />
           </div>
 
-          <ul id={listId} role="listbox" className="max-h-60 overflow-y-auto divide-y divide-border-epm/60">
+          <ul
+            id={listId}
+            role="listbox"
+            data-lenis-prevent=""
+            data-lenis-prevent-wheel=""
+            data-lenis-prevent-touch=""
+            className="max-h-60 overflow-y-auto overscroll-contain divide-y divide-border-epm/60"
+          >
             {loading && (
               <li role="none" className="px-3 py-2 text-xs text-ink-muted">
                 Buscando hogares...

@@ -57,7 +57,7 @@ export function LocalExplainerPanel({
   return (
     <section
       id="explicador-local"
-      className="lg:col-span-5 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)] print-break-avoid"
+      className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">

@@ -5,6 +5,7 @@ import { AppShell } from "~/components/AppShell";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
 import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
 import { EndUsesTwoLayersCard } from "~/components/household/EndUsesTwoLayersCard";
+import { EpmAdvisoryCard } from "~/components/household/EpmAdvisoryCard";
 import { HourlyCurveChart } from "~/components/household/HourlyCurveChart";
 import { IceSummaryCard } from "~/components/household/IceSummaryCard";
 import { LocalExplainerPanel } from "~/components/household/LocalExplainerPanel";
@@ -162,11 +163,18 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
         simResult={simResult}
         onToggleOffer={toggleOffer}
       />
-      <LocalExplainerPanel
-        activeChip={activeChip}
-        onSelectChip={setActiveChip}
-        explainResult={explainResult}
-      />
+      <div className="lg:col-span-5 flex flex-col gap-5">
+        <LocalExplainerPanel
+          activeChip={activeChip}
+          onSelectChip={setActiveChip}
+          explainResult={explainResult}
+        />
+        <EpmAdvisoryCard
+          household={household}
+          selectedOfferIds={selectedOfferIds}
+          simResult={simResult}
+        />
+      </div>
     </div>
   );
 }
@@ -201,18 +209,10 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
     }
 
     const onHashChange = () => activateFromHash(window.location.hash);
-    const onAnchorEvent = (event: Event) => {
-      const custom = event as CustomEvent<{ href?: string }>;
-      if (custom.detail?.href) {
-        activateFromHash(custom.detail.href);
-      }
-    };
 
     window.addEventListener("hashchange", onHashChange);
-    window.addEventListener("energiq:household-anchor", onAnchorEvent);
     return () => {
       window.removeEventListener("hashchange", onHashChange);
-      window.removeEventListener("energiq:household-anchor", onAnchorEvent);
     };
   }, []);
 

@@ -1,8 +1,10 @@
 import { ArrowRight, Info, Layers } from "lucide-react";
 import { m } from "motion/react";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { EndUsesTwoLayers, RecommendationItem } from "~/lib/api/client";
+import { CHART_TOOLTIP_STYLE } from "~/lib/chart-helpers";
 import { formatCop, formatDec1, formatInt } from "~/lib/format";
-import { EASE_EXECUTIVE } from "~/lib/motion";
+import { EASE_EXECUTIVE, shouldAnimateCharts } from "~/lib/motion";
 
 const LAYER1_ITEMS = [
   {
@@ -61,6 +63,19 @@ export function EndUsesTwoLayersCard({
       layer1.pico_nocturno_pct +
       layer1.componente_reactiva_o_picos_pct,
   );
+  const totalLayer1Kwh = LAYER1_ITEMS.reduce((acc, item) => acc + (layer1[item.kwhKey] ?? 0), 0);
+  const donutSlices = LAYER1_ITEMS.map((item) => ({
+    key: item.key,
+    name: item.label,
+    value: Math.max(0, layer1[item.key] ?? 0),
+    kwh: layer1[item.kwhKey] ?? 0,
+    cop: layer1[item.copKey] ?? 0,
+    color: item.color,
+  })).filter((slice) => slice.value > 0);
+  const chartSlices =
+    donutSlices.length > 0
+      ? donutSlices
+      : [{ key: "empty", name: "Sin medición", value: 100, kwh: 0, cop: 0, color: "#DCE4E0" }];
 
   return (
     <section id="usos-finales" className="grid lg:grid-cols-12 gap-5 items-stretch print-break-avoid">
@@ -79,20 +94,52 @@ export function EndUsesTwoLayersCard({
         </div>
 
         <div
-          className="h-4 w-full rounded-full overflow-hidden flex border border-border-epm"
+          className="h-[210px] w-full relative"
           role="img"
           aria-label={`Distribución AMI 100%: base ${layer1.carga_base_pct}%, diurno ${layer1.bloque_diurno_pct}%, punta ${layer1.pico_nocturno_pct}%, reactiva/picos ${layer1.componente_reactiva_o_picos_pct}%`}
         >
-          {LAYER1_ITEMS.map((item) => (
-            <m.div
-              key={item.key}
-              initial={{ width: 0 }}
-              animate={{ width: `${layer1[item.key]}%` }}
-              transition={{ duration: 0.45, ease: EASE_EXECUTIVE }}
-              style={{ backgroundColor: item.color }}
-              title={`${item.label}: ${layer1[item.key]}%`}
-            />
-          ))}
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={chartSlices}
+                dataKey="value"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius={58}
+                outerRadius={84}
+                paddingAngle={chartSlices.length > 1 ? 2 : 0}
+                stroke="none"
+                isAnimationActive={shouldAnimateCharts()}
+              >
+                {chartSlices.map((slice) => (
+                  <Cell key={slice.key} fill={slice.color} />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={CHART_TOOLTIP_STYLE}
+                formatter={(value, _name, item) => {
+                  const payload = item?.payload as
+                    | { name?: string; kwh?: number; cop?: number }
+                    | undefined;
+                  const pctText = `${formatDec1(Number(value))}%`;
+                  const detail =
+                    payload && (payload.kwh ?? 0) > 0
+                      ? `${pctText} · ${formatDec1(payload.kwh ?? 0)} kWh · ${formatCop(payload.cop ?? 0)}/mes`
+                      : pctText;
+                  return [detail, payload?.name ?? "Bloque AMI"];
+                }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="text-2xl font-extrabold text-ink tabular-nums leading-none">
+              {layer1Total}%
+            </span>
+            <span className="text-[11px] font-medium text-ink-muted mt-1 tabular-nums">
+              {totalLayer1Kwh > 0 ? `${formatDec1(totalLayer1Kwh)} kWh/mes` : "Medición AMI"}
+            </span>
+          </div>
         </div>
 
         <ul className="divide-y divide-border-epm text-sm">

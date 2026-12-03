@@ -93,6 +93,15 @@ function buildMockStatus(): DataStatusResponse {
         metric_label: "Relación pico / valle",
         metric_value: "2.3x",
       },
+      {
+        key: "axis_separation_summary",
+        dimension: "mora_riesgo",
+        headline: "Ejes ICE y Riesgo Tarifario auditados por separado (ρ = -0.10)",
+        detail:
+          "El índice de comportamiento eléctrico (ICE) y la exposición tarifaria se calculan en ejes independientes.",
+        metric_label: "Spearman ICE vs. Riesgo",
+        metric_value: "-0.10",
+      },
     ],
     billing_status_audit: {
       policy: "hybrid_cancelada_v1",
@@ -236,14 +245,16 @@ describe("EQ-28 Block A audit, CREG 101 120 and 5-pillar impact UI", () => {
     expect(screen.getByText(/22 excluidas sin pago/i)).toBeInTheDocument();
     expect(screen.getByText(/1,02/)).toBeInTheDocument();
 
-    // 3. Correlations tab: Notificaciones pill & subtitle mention hidden when has_notifications=false
-    await user.click(screen.getByRole("tab", { name: /Correlaciones/i }));
-    expect(screen.queryByRole("button", { name: "Notificaciones" })).not.toBeInTheDocument();
-
-    // 4. Sensibilidad y Silhouette tab: dynamic Global (k=3) instead of hardcoded k=4
-    await user.click(screen.getByRole("tab", { name: /Sensibilidad y Silhouette/i }));
+    // 3. Sensibilidad y Silhouette merged into Modelos y Coherencia (no standalone tab)
+    expect(screen.queryByRole("tab", { name: /Sensibilidad y Silhouette/i })).not.toBeInTheDocument();
     expect(screen.getByText(/Global \(k=3\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/Global \(k=4\)/i)).not.toBeInTheDocument();
+
+    // 4. Correlations tab: Notificaciones pill hidden when has_notifications=false & ICE text normalized
+    await user.click(screen.getByRole("tab", { name: /Correlaciones/i }));
+    expect(screen.queryByRole("button", { name: "Notificaciones" })).not.toBeInTheDocument();
+    expect(screen.getByText(/comportamiento energético \(ICE\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/comportamiento eléctrico \(ICE\)/i)).not.toBeInTheDocument();
 
     // 5. Supuestos tab: collapsible Fuentes Regulatorias y Sectoriales (2022–2026)
     await user.click(screen.getByRole("tab", { name: /Supuestos/i }));

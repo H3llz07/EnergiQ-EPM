@@ -939,4 +939,127 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(twoSegContainer.querySelector(".xl\\:grid-cols-2")).not.toBeNull();
     expect(twoSegContainer.querySelector(".xl\\:grid-cols-3")).toBeNull();
   });
+
+  it("HouseholdCombobox marks dropdown scrollable area with data-lenis-prevent and overscroll-contain", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, "getPortfolioHouseholds").mockResolvedValueOnce({
+      dataset_mode: "synthetic_demo",
+      total: 1,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          household_id: "H15",
+          segment: "pico_nocturno",
+          segment_label: "Pico nocturno marcado",
+          ice_score: 52.3,
+          tariff_risk_score: 65,
+          tariff_risk_level: "alto",
+          monthly_kwh: 280,
+          potential_saving_kwh: 25,
+          potential_saving_cop: 22000,
+          coverage_status: "sufficient",
+        },
+      ],
+    });
+
+    render(
+      <MotionProviders>
+        <HouseholdCombobox currentId="H15" onSelect={vi.fn()} />
+      </MotionProviders>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Hogar: H15/i }));
+    const listbox = await screen.findByRole("listbox");
+    expect(listbox).toHaveAttribute("data-lenis-prevent");
+    expect(listbox).toHaveClass("overscroll-contain");
+  });
+
+  it("AppShell hides Secciones de la ficha in residential mode and HouseholdDetail opens local EPM advisory modal", async () => {
+    const user = userEvent.setup();
+    const hh = mockHouseholdDetail("H15", "OFF_1");
+
+    vi.spyOn(apiClient, "simulateHousehold").mockResolvedValue({
+      household_id: "H15",
+      selected_offer_ids: ["OFF_1"],
+      saving_kwh_month: 16.5,
+      saving_cop_month: 14685,
+      new_estimated_bill_cop: 205315,
+      peak_reduction_kw: 0.22,
+      collective_mw_if_adopted: 55.0,
+      projected_ice_score: 68.7,
+      projected_delinquency_probability: 0.48,
+    });
+    vi.spyOn(apiClient, "explainHousehold").mockResolvedValue({
+      household_id: "H15",
+      question_key: "why_ice",
+      headline: "Tu ICE es 64.5/100",
+      explanation: "Explicación local verificada.",
+      key_numbers: { ice_score: 64.5 },
+    });
+
+    renderWithRouter(
+      <MotionProviders>
+        <HouseholdDetailRoute loaderData={hh} params={{ id: "H15" }} matches={[] as never} />
+      </MotionProviders>,
+      "/hogar/H15",
+    );
+
+    expect(screen.queryByText("Secciones de la ficha")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Plan de Alivio y Explicador/i }));
+    const advisoryBtn = await screen.findByRole("button", { name: /Solicitar asesoría con EPM/i });
+    await user.click(advisoryBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: /Asesoría personalizada EPM/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(/Acción OFF_1/i);
+
+    await user.click(screen.getByRole("button", { name: /Registrar solicitud local/i }));
+    expect(await screen.findByText(/EPM-LOC-H15-1ACC-LLA/i)).toBeInTheDocument();
+  });
+
+  it("EpmClientesRoute exposes bidirectional sort options, clickable column headers, and removable filter chips", async () => {
+    const user = userEvent.setup();
+    const listData: HouseholdListResponse = {
+      dataset_mode: "epm_real",
+      total: 1,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          household_id: "H15",
+          segment: "carga_base_elevada",
+          segment_label: "Carga base elevada",
+          ice_score: 15.3,
+          tariff_risk_score: 78,
+          tariff_risk_level: "alto",
+          monthly_kwh: 97,
+          potential_saving_kwh: 48,
+          potential_saving_cop: 37943,
+          coverage_status: "sufficient",
+        },
+      ],
+    };
+
+    renderWithRouter(
+      <EpmClientesRoute loaderData={listData} params={{}} matches={[] as never} />,
+      "/epm/clientes?risk_level=alto",
+    );
+
+    const sortSelect = screen.getByLabelText("Ordenar por") as HTMLSelectElement;
+    await user.selectOptions(sortSelect, "monthly_kwh:desc");
+    expect(sortSelect.value).toBe("monthly_kwh:desc");
+
+    const consumoTh = screen.getByRole("columnheader", { name: /Consumo/i });
+    expect(consumoTh).toHaveAttribute("aria-sort", "descending");
+
+    await user.click(screen.getByRole("button", { name: /Consumo/i }));
+    expect(sortSelect.value).toBe("monthly_kwh:asc");
+    expect(consumoTh).toHaveAttribute("aria-sort", "ascending");
+
+    const removeChip = screen.getByRole("button", { name: /Quitar filtro Riesgo: Alto/i });
+    await user.click(removeChip);
+    expect(screen.queryByRole("button", { name: /Quitar filtro Riesgo: Alto/i })).not.toBeInTheDocument();
+  });
 });

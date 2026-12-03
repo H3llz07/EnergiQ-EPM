@@ -464,36 +464,41 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
               Trazabilidad ejecutiva de los 5 pilares analíticos sobre la cartera evaluada.
             </p>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-border-epm text-ink-muted">
-                  <th className="py-2.5 pe-4 font-semibold">Pilar</th>
-                  <th className="py-2.5 pe-4 font-semibold">Hallazgo</th>
-                  <th className="py-2.5 pe-4 font-semibold">Decisión</th>
-                  <th className="py-2.5 pe-4 font-semibold">Energía</th>
-                  <th className="py-2.5 font-semibold text-end">Dinero (COP)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-epm/70">
-                {(summary.pillar_impact_matrix ?? []).map((row) => (
-                  <tr key={row.pillar} className="align-top">
-                    <td className="py-2.5 pe-4 font-bold text-ink whitespace-nowrap">
-                      {row.pillar}
-                    </td>
-                    <td className="py-2.5 pe-4 text-ink-muted">{row.finding}</td>
-                    <td className="py-2.5 pe-4 text-ink">{row.decision}</td>
-                    <td className="py-2.5 pe-4 font-semibold text-epm-deep tabular-nums whitespace-nowrap">
-                      {row.energy_impact}
-                    </td>
-                    <td className="py-2.5 font-bold text-epm-primary tabular-nums text-end whitespace-nowrap">
-                      {row.money_impact_cop}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ol className="space-y-3">
+            {(summary.pillar_impact_matrix ?? []).map((row) => (
+              <li
+                key={row.pillar}
+                className="rounded-xl border border-border-epm bg-canvas/55 p-4 sm:p-5 space-y-3.5"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 pb-3 border-b border-border-epm/80">
+                  <h3 className="text-sm sm:text-base font-bold text-ink">{row.pillar}</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-lg border border-[#CBE5D6] bg-epm-tint/65 px-2.5 py-1 text-xs font-semibold text-epm-deep tabular-nums">
+                      Energía: {row.energy_impact}
+                    </span>
+                    <span className="inline-flex items-center rounded-lg border border-epm-primary/25 bg-epm-primary/10 px-2.5 py-1 text-xs font-bold text-epm-primary tabular-nums">
+                      Dinero: {row.money_impact_cop}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-3.5 text-xs sm:text-sm">
+                  <div className="rounded-lg bg-surface border border-border-epm/80 p-3 space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                      Hallazgo
+                    </p>
+                    <p className="text-ink-muted leading-relaxed">{row.finding}</p>
+                  </div>
+                  <div className="rounded-lg bg-surface border border-border-epm/80 p-3 space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-epm-deep">
+                      Decisión
+                    </p>
+                    <p className="text-ink leading-relaxed">{row.decision}</p>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
       )}
     </AppShell>
