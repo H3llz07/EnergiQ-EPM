@@ -203,6 +203,15 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
 
     const drawer = await screen.findByRole("dialog", { name: /Diccionario de conceptos/i });
     expect(drawer).toHaveClass("no-print");
+    expect(drawer).toHaveAttribute("data-lenis-prevent");
+    expect(drawer).toHaveAttribute("data-lenis-prevent-wheel");
+    expect(drawer).toHaveAttribute("data-lenis-prevent-touch");
+
+    const scrollContainer = within(drawer).getByTestId("glossary-scroll-container");
+    expect(scrollContainer).toHaveAttribute("data-lenis-prevent");
+    expect(scrollContainer).toHaveAttribute("data-lenis-prevent-wheel");
+    expect(scrollContainer).toHaveAttribute("data-lenis-prevent-touch");
+    expect(scrollContainer).toHaveClass("overflow-y-auto", "min-h-0", "overscroll-contain");
     expect(within(drawer).getByText(/Resumen Ejecutivo/i)).toBeInTheDocument();
 
     const searchInput = within(drawer).getByRole("searchbox");

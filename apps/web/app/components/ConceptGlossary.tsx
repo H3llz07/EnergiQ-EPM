@@ -337,14 +337,17 @@ function ConceptGlossaryDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label="Diccionario de conceptos"
+            data-lenis-prevent=""
+            data-lenis-prevent-wheel=""
+            data-lenis-prevent-touch=""
             initial={{ x: "100%", opacity: 0.85 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: "100%", opacity: 0.85 }}
             transition={SPRING_SHEET}
-            className="no-print flex h-full w-full max-w-lg flex-col border-l border-border-epm bg-surface shadow-[var(--shadow-elevated)]"
+            className="no-print flex h-full max-h-dvh w-full max-w-lg flex-col overflow-hidden border-l border-border-epm bg-surface shadow-[var(--shadow-elevated)]"
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-border-epm px-5 py-4">
+            <div className="shrink-0 flex items-start justify-between gap-3 border-b border-border-epm px-5 py-4">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-epm-primary">
                   <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
@@ -366,7 +369,7 @@ function ConceptGlossaryDrawer() {
             </div>
 
             {/* Search & Scope Filter */}
-            <div className="space-y-3 border-b border-border-epm bg-canvas/70 px-5 py-3">
+            <div className="shrink-0 space-y-3 border-b border-border-epm bg-canvas/70 px-5 py-3">
               <div role="search">
                 <label htmlFor="epm-glossary-search" className="sr-only">
                   Buscar sigla o concepto
@@ -416,7 +419,13 @@ function ConceptGlossaryDrawer() {
             </div>
 
             {/* Concept Cards */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 overscroll-contain">
+            <div
+              data-testid="glossary-scroll-container"
+              data-lenis-prevent=""
+              data-lenis-prevent-wheel=""
+              data-lenis-prevent-touch=""
+              className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3 overscroll-contain"
+            >
               {visibleConcepts.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border-epm bg-canvas p-5 text-center text-xs text-ink-muted">
                   No se encontraron conceptos para «{query}». Prueba limpiar el filtro o cambiar a «Todo el diccionario».
