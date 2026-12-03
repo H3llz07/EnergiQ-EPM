@@ -237,9 +237,9 @@ export function EndUsesTwoLayersCard({
                         type="button"
                         onClick={onJumpToRelief}
                         aria-label={`Activa oferta EPM: ${offer.title} para ${item.label}`}
-                        className="inline-flex min-h-6 items-center gap-1 rounded-full border border-[#CBE5D6] bg-epm-tint px-2.5 py-0.5 text-[11px] font-semibold text-epm-deep hover:bg-[#D8EFE2] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-epm-primary min-w-0 text-start"
+                        className="inline-flex min-h-6 items-center gap-1 rounded-xl border border-[#CBE5D6] bg-epm-tint px-2.5 py-1 text-[11px] font-semibold leading-snug text-epm-deep hover:bg-[#D8EFE2] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-epm-primary min-w-0 text-start"
                       >
-                        <span className="truncate">Activa oferta EPM: {offer.title}</span>
+                        <span className="min-w-0 break-words">Oferta EPM: {offer.title}</span>
                         <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
                       </button>
                     ))}
