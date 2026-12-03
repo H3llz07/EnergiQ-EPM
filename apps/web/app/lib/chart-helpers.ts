@@ -16,7 +16,7 @@ export function getPeakWindowMeta(peakHours: number[] | undefined | null): {
   peakEndLabel: string;
   peakWindowText: string;
 } {
-  const hours = peakHours && peakHours.length > 0 ? peakHours : [18, 19, 20];
+  const hours = peakHours && peakHours.length > 0 ? peakHours : [18, 19, 20, 21];
   const minH = Math.min(...hours);
   const maxH = Math.max(...hours);
   const peakStartLabel = formatHourLabel(minH);

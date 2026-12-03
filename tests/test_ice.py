@@ -167,3 +167,21 @@ def test_ice_24h_curva_punta_recalibration_and_missing_stratum_assumption() -> N
     res_strata = compute_ice_scores(with_small_strata, min_peer_group_size=15)
     assert any("min_peer_group_size=15" in msg for msg in res_strata.assumptions)
     assert not any("N=22 < min_peer_group_size" in msg for msg in res_strata.assumptions)
+
+
+def test_ice_annotates_solar_prosumer_peer_group() -> None:
+    feats = (
+        _sample_features(with_quality=True)
+        .head(22)
+        .with_columns(
+            pl.when(pl.col("household_id") == "HH_0001")
+            .then(0.35)
+            .otherwise(0.0)
+            .alias("solar_export_share")
+        )
+    )
+    res = compute_ice_scores(feats, min_peer_group_size=15)
+    rows = {r["household_id"]: r for r in res.scores.iter_rows(named=True)}
+    assert "Prosumidor solar" in str(rows["HH_0001"]["peer_group"])
+    assert "Prosumidor solar" not in str(rows["HH_0002"]["peer_group"])
+    assert any("bidireccional" in msg.lower() for msg in res.assumptions)

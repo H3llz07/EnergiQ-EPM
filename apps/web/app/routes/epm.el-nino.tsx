@@ -68,7 +68,7 @@ export function ElNinoCurveTooltip({ active, payload }: ElNinoCurveTooltipProps)
     ? "Recorte en punta"
     : isRebound
       ? "Carga desplazada a valle"
-      : "Sin cambio (madrugada)";
+      : "Sin cambio (fuera de intervención)";
   const deltaText = isRebound
     ? `+${formatDec2(deltaMw)} MW`
     : isReduction
@@ -563,7 +563,7 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
               <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
                 Impacto potencial simulado en ventana punta {peakWindowText} sobre cohorte de{" "}
                 {formatInt(cohortHouseholds)} hogares (35% ahorro neto y 65% carga desplazada a
-                horario valle 06:00–17:00 y 21:00–23:00).
+                horario valle diurno 06:00–17:00).
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-peak-tint border border-[#EBD282] px-2.5 py-1 text-xs font-semibold text-[#6F4F00]">

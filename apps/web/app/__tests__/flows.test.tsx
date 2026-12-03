@@ -927,7 +927,7 @@ describe("EnergiQ Frontend Critical Flows", () => {
 
     expect(screen.getByText("Recorte en punta")).toHaveClass("bg-epm-tint", "text-epm-deep");
     expect(screen.getByText("Carga desplazada a valle")).toHaveClass("bg-peak-tint");
-    expect(screen.getByText("Sin cambio (madrugada)")).toHaveClass("bg-canvas");
+    expect(screen.getByText("Sin cambio (fuera de intervención)")).toHaveClass("bg-canvas");
 
     const twoSegSim: ElNinoSimulationResponse = {
       ...sim,

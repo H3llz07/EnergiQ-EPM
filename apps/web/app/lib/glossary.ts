@@ -167,7 +167,7 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
     summary:
       "Regla regulatoria que premia el ahorro respecto a la meta individual y aplica recargo cuando el consumo supera el 110% de la línea base.",
     rule:
-      "Bandas: <90% recibe incentivo, 90–110% se mantiene en meta sin recargo y >110% activa cobro adicional por exceso.",
+      "Bandas: <90% recibe incentivo, 90–110% se mantiene en meta sin recargo, >110% activa cobro adicional por exceso y <20% (o <15 días activos en 30d) marca baja ocupación sin incentivo artificial.",
     sections: ["epm_overview", "epm_el_nino", "hogar_resumen"],
   },
   {
@@ -227,13 +227,13 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
   },
   {
     id: "sin_peak_window",
-    term: "Ventana punta SIN (18:00–21:00)",
+    term: "Ventana punta SIN (18:00–22:00)",
     shortLabel: "Punta SIN",
-    metricBadge: "18:00 a 21:00",
+    metricBadge: "18:00 a 22:00",
     summary:
       "Franja nocturna en la que coincide la mayor demanda residencial del Sistema Interconectado Nacional y cuesta más atender cada kW.",
     rule:
-      "Mover consumos flexibles fuera de 18:00–21:00 reduce pérdidas en red, estrés de generación térmica y exposición a recargos.",
+      "Mover consumos flexibles fuera de 18:00–22:00 reduce pérdidas en red, estrés de generación térmica y exposición a recargos.",
     sections: ["epm_el_nino", "hogar_curva"],
   },
   {
@@ -374,7 +374,7 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
     shortLabel: "Pico personal 24h",
     metricBadge: "Perfil propio del hogar",
     summary:
-      "Identifica la hora exacta en que este hogar alcanza su máximo consumo promedio, coincida o no con la punta del sistema (18–21h).",
+      "Identifica la hora exacta en que este hogar alcanza su máximo consumo promedio, coincida o no con la punta del sistema (18–22h).",
     rule:
       "Distingue si el hogar tiene su pico dentro de la punta SIN o en otro bloque (diurno, madrugada o noche tardía) para personalizar la oferta.",
     sections: ["hogar_curva"],
@@ -383,9 +383,9 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
     id: "z_mad_anomaly",
     term: "Anomalías recurrentes y puntaje |Z-MAD|",
     shortLabel: "|Z-MAD|",
-    metricBadge: "Umbral robusto ≥ 3%",
+    metricBadge: "Umbral robusto ≥ 5%",
     summary:
-      "Detecta picos anormales en días puntuales comparando cada hora contra el comportamiento mediano típico del mismo hogar.",
+      "Detecta picos anormales crónicos (máx. 4 franjas por hogar) comparando cada hora contra el comportamiento mediano típico del mismo hogar.",
     rule:
       "Usa la desviación absoluta mediana (MAD), que resiste valores extremos mejor que la desviación estándar; marca eventos severos con |Z-MAD| alto.",
     sections: ["hogar_curva"],
@@ -396,7 +396,7 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
     shortLabel: "Capa 1 AMI",
     metricBadge: "Medición exacta 100%",
     summary:
-      "Divide el consumo real medido por el medidor en bloques verificables: carga base nocturna, bloque diurno, pico vespertino y reactiva/picos.",
+      "Divide el consumo real medido por el medidor en bloques verificables: carga base continua (24h), actividad diurna, actividad nocturna y reactiva/picos.",
     rule:
       "Los porcentajes de Capa 1 suman exactamente 100% del consumo medido y alimentan directamente los modelos analíticos y simulaciones.",
     sections: ["hogar_usos"],

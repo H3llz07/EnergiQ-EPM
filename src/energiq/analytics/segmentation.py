@@ -54,6 +54,8 @@ def _map_clusters_to_segments(
 ) -> dict[int, str]:
     """Deterministically map K-Means cluster IDs to interpretable behavioral segment keys."""
     df_with_cluster = suff_df.with_columns(pl.Series("_cluster", raw_labels.tolist()))
+    has_personal = "personal_peak_share" in df_with_cluster.columns
+    has_daytime = "daytime_share" in df_with_cluster.columns
     summary = (
         df_with_cluster.group_by("_cluster")
         .agg(
@@ -62,6 +64,14 @@ def _map_clusters_to_segments(
             pl.col("night_base_ratio").mean().alias("mean_night"),
             pl.col("volatility_cv").mean().alias("mean_vol"),
             pl.col("anomaly_rate").mean().alias("mean_anom"),
+            (
+                pl.col("personal_peak_share").mean().fill_null(0.20)
+                if has_personal
+                else pl.col("peak_share").mean()
+            ).alias("mean_personal_peak"),
+            (pl.col("daytime_share").mean().fill_null(0.50) if has_daytime else pl.lit(0.50)).alias(
+                "mean_daytime"
+            ),
         )
         .sort("_cluster")
     )
@@ -76,30 +86,50 @@ def _map_clusters_to_segments(
         remaining.remove(best_eff)
 
     if remaining:
-        best_peak = max(remaining, key=lambda c: float(stats[c]["mean_peak"]))
-        mapping[best_peak] = "pico_nocturno"
-        remaining.remove(best_peak)
+        all_c = list(stats.keys())
+        avg_night = max(float(np.mean([float(stats[c]["mean_night"]) for c in all_c])), 1e-6)
+        avg_vol = max(float(np.mean([float(stats[c]["mean_vol"]) for c in all_c])), 1e-6)
+        avg_anom = max(float(np.mean([float(stats[c]["mean_anom"]) for c in all_c])), 1e-6)
+        avg_ppeak = max(
+            float(np.mean([float(stats[c]["mean_personal_peak"]) for c in all_c])), 1e-6
+        )
+        avg_peak = max(float(np.mean([float(stats[c]["mean_peak"]) for c in all_c])), 1e-6)
+        avg_noct = max(
+            float(np.mean([max(0.05, 1.0 - float(stats[c]["mean_daytime"])) for c in all_c])),
+            1e-6,
+        )
 
-    if remaining:
-        best_base = max(remaining, key=lambda c: float(stats[c]["mean_night"]))
-        mapping[best_base] = "carga_base_elevada"
-        remaining.remove(best_base)
+        # Assign remaining clusters by dominant relative behavioral excess (1-to-1 when <= 3 left)
+        dim_scores: dict[int, dict[str, float]] = {}
+        for c in remaining:
+            row = stats[c]
+            noct_share = max(0.05, 1.0 - float(row["mean_daytime"]))
+            dim_scores[c] = {
+                "carga_base_elevada": float(row["mean_night"]) / avg_night,
+                "pico_nocturno": (
+                    0.45 * (float(row["mean_peak"]) / avg_peak)
+                    + 0.30 * (float(row["mean_personal_peak"]) / avg_ppeak)
+                    + 0.25 * (noct_share / avg_noct)
+                ),
+                "consumo_irregular": (
+                    0.65 * (float(row["mean_vol"]) / avg_vol)
+                    + 0.35 * (float(row["mean_anom"]) / avg_anom)
+                ),
+            }
 
-    for cluster_id in sorted(remaining):
-        row = stats[cluster_id]
-        # Relative centroid labeling across orthogonal behavioral dimensions
-        vol_vals = [float(stats[c]["mean_vol"]) for c in stats]
-        peak_vals = [float(stats[c]["mean_peak"]) for c in stats]
-        night_vals = [float(stats[c]["mean_night"]) for c in stats]
-        vol_rank = float(row["mean_vol"]) / max(float(np.mean(vol_vals)), 1e-6)
-        peak_rank = float(row["mean_peak"]) / max(float(np.mean(peak_vals)), 1e-6)
-        night_rank = float(row["mean_night"]) / max(float(np.mean(night_vals)), 1e-6)
-        if vol_rank >= max(peak_rank, night_rank):
-            mapping[cluster_id] = "consumo_irregular"
-        elif peak_rank >= night_rank:
-            mapping[cluster_id] = "pico_nocturno"
-        else:
-            mapping[cluster_id] = "carga_base_elevada"
+        available_dims = {"carga_base_elevada", "pico_nocturno", "consumo_irregular"}
+        while remaining and available_dims:
+            best_pair = max(
+                ((c, d) for c in remaining for d in available_dims),
+                key=lambda pair: dim_scores[pair[0]][pair[1]],
+            )
+            c_win, d_win = best_pair
+            mapping[c_win] = d_win
+            remaining.remove(c_win)
+            available_dims.remove(d_win)
+
+        for c in sorted(remaining):
+            mapping[c] = max(dim_scores[c], key=lambda d: dim_scores[c][d])
 
     return mapping
 

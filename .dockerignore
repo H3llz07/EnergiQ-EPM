@@ -3,6 +3,9 @@
 datos-reto/
 data/raw/
 data/interim/
+data/processed/*.parquet
+data/processed/*.json
+outputs/
 apps/web/node_modules/
 apps/web/build/
 apps/web/.react-router/

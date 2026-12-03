@@ -2,12 +2,13 @@
 
 import polars as pl
 
+from energiq.analytics.tariff_risk import effective_tariff_expr
 from energiq.config import OffersCatalogConfig
 
 MAX_OFFERS_PER_HOUSEHOLD = 3
-MIN_EFFECTIVE_TARIFF_COP = 250.0
-MAX_EFFECTIVE_TARIFF_COP = 1500.0
+MAX_HOUSEHOLD_SAVING_RATIO = 0.55
 OVERLAP_DAMPENING_FACTOR = 0.78
+SOLAR_MUTEX_OFFER_IDS = ("SOLAR", "SOLAR_COMUNITARIA", "SOLAR_BATERIAS")
 
 ALL_RULE_NAMES = (
     "prepago_control_mora",
@@ -18,11 +19,6 @@ ALL_RULE_NAMES = (
     "solar_comunitaria_vpp",
     "eficiencia_profunda",
     "escudo_tarifario_preventivo",
-    # Backward-compatible legacy rule names
-    "tariff_risk_elevated",
-    "calidad_electrica_low",
-    "carga_base_high",
-    "pico_nocturno_high",
 )
 
 
@@ -398,87 +394,6 @@ def _offer_match_expr(rule: str) -> tuple[pl.Expr, pl.Expr, str, str, pl.Expr, p
             nilm_key,
         )
 
-    # --- Backward-Compatible Legacy Rules ---
-    if rule == "pico_nocturno_high":
-        cond = (curva < 68.0) | (seg == "pico_nocturno") | (spike >= 0.45)
-        fit = ((70.0 - curva) / 10.0).clip(0.0, 7.0)
-        reason = pl.format(
-            "Curva en punta ({}/100) muestra margen alto de desplazamiento horario.",
-            curva.round(1),
-        )
-        nilm_key = (
-            pl.when(spike >= 0.45)
-            .then(pl.lit("ducha_picos_cortos"))
-            .otherwise(pl.lit("iluminacion_entretenimiento"))
-        )
-        return (
-            cond,
-            fit,
-            "pico_nocturno_y_punta",
-            "Señal: Pico en franja de máxima demanda",
-            reason,
-            nilm_key,
-        )
-
-    if rule == "carga_base_high":
-        cond = (carga < 68.0) | (seg == "carga_base_elevada")
-        fit = ((70.0 - carga) / 10.0).clip(0.0, 7.0)
-        reason = pl.format(
-            "Carga base ({}/100) revela consumo continuo elevado en madrugada.",
-            carga.round(1),
-        )
-        return (
-            cond,
-            fit,
-            "refrigeracion_carga_base",
-            "Señal: Refrigeración y carga base 24h",
-            reason,
-            pl.lit("refrigeracion_standby"),
-        )
-
-    if rule == "calidad_electrica_low":
-        cond = (calidad.is_not_null() & (calidad < 68.0)) | (reactive >= 0.35)
-        fit = (reactive * 8.0).clip(0.0, 8.0)
-        reason = (
-            pl.when(calidad.is_not_null())
-            .then(
-                pl.format(
-                    "Calidad eléctrica ({}/100) sugiere cargas motoras/reactivas relevantes.",
-                    calidad.round(1),
-                )
-            )
-            .otherwise(
-                pl.format(
-                    "Calidad eléctrica ({}%) sugiere cargas motoras/reactivas relevantes.",
-                    (reactive * 100.0).round(0),
-                )
-            )
-        )
-        return (
-            cond,
-            fit,
-            "lavadora_motores_reactiva",
-            "Señal: Cargas motoras y reactiva",
-            reason,
-            pl.lit("lavadora_motores_reactiva"),
-        )
-
-    if rule == "tariff_risk_elevated":
-        cond = risk_lvl.is_in(["medio", "alto"]) | (prob >= 0.35)
-        fit = (prob * 10.0).clip(0.0, 10.0)
-        reason = pl.format(
-            "Salud de pago en riesgo '{}' amerita acompañamiento preventivo sin costo.",
-            risk_lvl,
-        )
-        return (
-            cond,
-            fit,
-            "exposicion_tarifaria",
-            "Señal: Riesgo de alza tarifaria",
-            reason,
-            pl.lit("refrigeracion_standby"),
-        )
-
     return pl.lit(False), pl.lit(0.0), "", "", pl.lit(""), pl.lit("refrigeracion_standby")
 
 
@@ -594,6 +509,7 @@ def generate_recommendations(
         ("solar_export_kwh", 0.0),
         ("voltage_outage_hours", 0),
         ("current_bill_cop", None),
+        ("subsidy_share", 0.0),
         ("active_unit_cop", None),
         ("effective_tariff_cop_per_kwh", None),
         ("creg_band", "neutral_90_110"),
@@ -629,32 +545,21 @@ def generate_recommendations(
         "solar_export_share",
         "solar_export_kwh",
         "creg_band",
+        "current_bill_cop",
+        "subsidy_share",
         pl.col("voltage_outage_hours").fill_null(0).cast(pl.Int64),
         pl.when(pl.col("peak_kw").is_not_null() & (pl.col("peak_kw") > 0.0))
         .then(pl.col("peak_kw"))
         .otherwise((pl.col("monthly_kwh") / 720.0) * 1.45)
         .alias("_eff_peak_kw"),
-        # Subsidy-aware effective tariff prioritizing active_unit_cop from facturas.csv
-        pl.when(
-            pl.col("effective_tariff_cop_per_kwh").is_not_null()
-            & (pl.col("effective_tariff_cop_per_kwh") >= MIN_EFFECTIVE_TARIFF_COP)
-            & (pl.col("effective_tariff_cop_per_kwh") <= MAX_EFFECTIVE_TARIFF_COP)
-        )
-        .then(pl.col("effective_tariff_cop_per_kwh"))
-        .when(
-            pl.col("active_unit_cop").is_not_null()
-            & (pl.col("active_unit_cop") >= MIN_EFFECTIVE_TARIFF_COP)
-            & (pl.col("active_unit_cop") <= MAX_EFFECTIVE_TARIFF_COP)
-        )
-        .then(pl.col("active_unit_cop"))
-        .when(pl.col("current_bill_cop").is_not_null() & (pl.col("current_bill_cop") > 0.0))
-        .then(
-            (pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(
-                MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
-            )
-        )
-        .otherwise(default_tariff)
-        .alias("_eff_tariff"),
+        # Subsidy-aware net effective tariff from centralized helper
+        effective_tariff_expr(
+            default_tariff=default_tariff,
+            has_eff_col=True,
+            has_unit_col=True,
+            has_sub_col=True,
+            has_bill_col=True,
+        ).alias("_eff_tariff"),
         (
             (pl.col("tariff_risk_level").fill_null("bajo") == "alto")
             | (pl.col("delinquency_probability").fill_null(0.0) >= 0.55)
@@ -766,15 +671,33 @@ def generate_recommendations(
         )
     )
 
+    # Enforce mutual exclusion across solar solutions (max 1 solar offer per household)
+    evaluated_mutex = (
+        evaluated.sort(
+            ["household_id", "_matched", "_priority_score", "is_official_epm", "_catalog_order"],
+            descending=[False, True, True, True, False],
+        )
+        .with_columns(
+            pl.col("offer_id").is_in(SOLAR_MUTEX_OFFER_IDS).alias("_is_solar"),
+        )
+        .with_columns(
+            pl.when(pl.col("_is_solar"))
+            .then(pl.col("_is_solar").cast(pl.Int64).cum_sum().over("household_id"))
+            .otherwise(0)
+            .alias("_solar_ord")
+        )
+        .filter(~pl.col("_is_solar") | (pl.col("_solar_ord") == 1))
+    )
+
     matched_counts = (
-        evaluated.filter(pl.col("_matched"))
+        evaluated_mutex.filter(pl.col("_matched"))
         .group_by("household_id")
         .agg(pl.len().alias("_n_matched"))
     )
 
     # Keep all matched offers + fallback up to >=2 options per household, capped at MAX 3
     ranked = (
-        evaluated.join(matched_counts, on="household_id", how="left")
+        evaluated_mutex.join(matched_counts, on="household_id", how="left")
         .with_columns(pl.col("_n_matched").fill_null(0))
         .sort(
             ["household_id", "_matched", "_priority_score", "is_official_epm", "_catalog_order"],
@@ -795,6 +718,21 @@ def generate_recommendations(
             .otherwise(1.0)
             .alias("_overlap_factor")
         )
+        .with_columns(
+            (pl.col("_raw_saving_kwh") * pl.col("_overlap_factor")).alias("_adj_saving_kwh"),
+            (pl.col("_raw_saving_cop") * pl.col("_overlap_factor")).alias("_adj_saving_cop"),
+        )
+        .with_columns(
+            pl.when(pl.col("current_bill_cop").is_not_null() & (pl.col("current_bill_cop") > 0.0))
+            .then(
+                pl.min_horizontal(
+                    pl.col("_adj_saving_cop"),
+                    pl.col("current_bill_cop") * MAX_HOUSEHOLD_SAVING_RATIO,
+                )
+            )
+            .otherwise(pl.col("_adj_saving_cop"))
+            .alias("_capped_saving_cop")
+        )
         .select(
             "household_id",
             "priority_rank",
@@ -803,12 +741,8 @@ def generate_recommendations(
             "category",
             "is_official_epm",
             "description",
-            (pl.col("_raw_saving_kwh") * pl.col("_overlap_factor"))
-            .round(2)
-            .alias("saving_kwh_month"),
-            (pl.col("_raw_saving_cop") * pl.col("_overlap_factor"))
-            .round(2)
-            .alias("saving_cop_month"),
+            pl.col("_adj_saving_kwh").round(2).alias("saving_kwh_month"),
+            pl.col("_capped_saving_cop").round(2).alias("saving_cop_month"),
             (pl.col("_raw_peak_red") * pl.col("_overlap_factor"))
             .round(4)
             .alias("peak_reduction_kw"),

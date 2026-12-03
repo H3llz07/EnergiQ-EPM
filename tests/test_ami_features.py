@@ -290,24 +290,24 @@ def test_ami_features_filters_solar_cloud_noise_low_jitter_and_sorts_by_severity
     assert drops.height == 2
 
 
-def test_ami_features_hourly_profile_marks_recurrence_at_three_percent() -> None:
+def test_ami_features_hourly_profile_marks_chronic_recurrence_at_five_percent() -> None:
     start = datetime(2026, 1, 1, 0, 0, 0)
     rows: list[dict[str, object]] = []
     # 90 days = 2160 hours:
-    # - Hour 14 has 3 severe spikes (3/90 = 3.33% >= 3% & sum=3 >= 3) -> True
-    # - Hour 10 has 2 severe spikes (2/90 = 2.22% < 3% & sum=2 < 3) -> False
+    # - Hour 14 has 6 severe spikes (6/90 = 6.67% >= 5% & sum=6 >= 5) -> True
+    # - Hour 10 has 4 severe spikes (4/90 = 4.44% < 5% & sum=4 < 5) -> False
     for idx in range(90 * 24):
         ts = start + timedelta(hours=idx)
         day = idx // 24
         hour = ts.hour
         active = 0.20 + 0.01 * (day % 3 - 1)
-        if hour == 14 and day in (5, 35, 65):
+        if hour == 14 and day in (5, 20, 35, 50, 65, 80):
             active = 2.50
-        if hour == 10 and day in (10, 50):
+        if hour == 10 and day in (10, 30, 50, 70):
             active = 2.50
         rows.append({"household_id": "HH_90D", "timestamp": ts, "active_kwh": active})
 
-    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20])
+    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20, 21])
     prof = res.hourly_profiles
     h14 = prof.filter(pl.col("hour") == 14).row(0, named=True)
     h10 = prof.filter(pl.col("hour") == 10).row(0, named=True)
@@ -390,3 +390,80 @@ def test_ami_features_24h_spectrum_and_creg_101_120_bands() -> None:
     assert surcharge["creg_ratio_pct"] == pytest.approx(130.0, abs=1.0)
     assert surcharge["creg_excess_kwh_month"] > 50.0
     assert surcharge["creg_surcharge_factor"] == pytest.approx(1.50)
+
+
+def test_ami_features_caps_chronic_hours_at_four_and_uses_bidirectional_prosumer_pf() -> None:
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    # HH_MANY_ANOM: 70 days with 7 spikes (>=10%) in 6 distinct hours -> capped at 4 hours
+    # HH_PROSUMER_BI: 30 days with 0.20 kWh import + 0.80 export -> bidirectional PF >= 0.70
+    for day in range(70):
+        for hour in range(24):
+            ts = start + timedelta(days=day, hours=hour)
+            val = 0.25 + 0.01 * (day % 3 - 1)
+            if hour in (6, 8, 10, 14, 18, 20) and day < 7:
+                val = 2.8
+            rows.append(
+                {
+                    "household_id": "HH_MANY_ANOM",
+                    "timestamp": ts,
+                    "active_kwh": val,
+                    "reactive_kwh": 0.05,
+                    "export_kwh": 0.0,
+                }
+            )
+            if day < 30:
+                rows.append(
+                    {
+                        "household_id": "HH_PROSUMER_BI",
+                        "timestamp": ts,
+                        "active_kwh": 0.20,
+                        "reactive_kwh": 0.35,
+                        "export_kwh": 0.80 if 9 <= hour <= 15 else 0.0,
+                    }
+                )
+
+    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20, 21])
+    anom_prof = res.hourly_profiles.filter(
+        (pl.col("household_id") == "HH_MANY_ANOM") & pl.col("is_anomaly")
+    )
+    assert anom_prof.height <= 4
+
+    by_id = {r["household_id"]: r for r in res.household_features.iter_rows(named=True)}
+    prosumer = by_id["HH_PROSUMER_BI"]
+    assert prosumer["solar_export_share"] > 0.05
+    # Pure import PF would be ~0.496 every hour; 7h midday solar export raises mean PF to ~0.627
+    assert prosumer["power_factor_mean"] > 0.60
+
+
+def test_ami_features_creg_excludes_partial_days_and_guards_vacancy() -> None:
+    start = datetime(2026, 1, 1, 0, 0, 0)
+    rows: list[dict[str, object]] = []
+    # 150 days: 120d baseline (10 kWh/day) + 3h partial day.
+    # HH_VACANT drops below 20% in the last 30 days -> must be baja_ocupacion, not credito_lt_90
+    for day in range(150):
+        recent = day >= 120
+        for hour in range(24):
+            if day == 119 and hour >= 3:
+                continue  # partial day (<20h) must be excluded from CREG daily average
+            ts = start + timedelta(days=day, hours=hour)
+            rows.append(
+                {
+                    "household_id": "HH_VACANT",
+                    "timestamp": ts,
+                    "active_kwh": (1.0 / 24.0) if recent else (10.0 / 24.0),
+                }
+            )
+            rows.append(
+                {
+                    "household_id": "HH_STEADY_PARTIAL",
+                    "timestamp": ts,
+                    "active_kwh": 10.0 / 24.0,
+                }
+            )
+
+    res = extract_ami_features(pl.DataFrame(rows).lazy(), peak_hours=[18, 19, 20, 21])
+    by_id = {r["household_id"]: r for r in res.household_features.iter_rows(named=True)}
+    assert by_id["HH_VACANT"]["creg_band"] == "baja_ocupacion"
+    assert by_id["HH_STEADY_PARTIAL"]["creg_band"] == "neutral_90_110"
+    assert by_id["HH_STEADY_PARTIAL"]["creg_ratio_pct"] == pytest.approx(100.0, abs=1.0)

@@ -515,3 +515,14 @@ def test_block_b_api_exposes_24h_creg_cop_and_nilm_link(
     assert "cohorte_recargo_creg_evitado_cop" in nino_csv.text
     port_csv = client.get("/api/exports/portafolio.csv")
     assert "senal_nilm_capa2" in port_csv.text
+
+
+def test_sanitize_csv_cell_blocks_leading_whitespace_formula_bypass() -> None:
+    from energiq.contracts import sanitize_csv_cell
+
+    assert sanitize_csv_cell("  =CMD()").startswith("'")
+    assert sanitize_csv_cell("  +2+3").startswith("'")
+    assert sanitize_csv_cell("  -1+1").startswith("'")
+    assert sanitize_csv_cell("  @SUM(A1)").startswith("'")
+    assert sanitize_csv_cell("-0.42") == "-0.42"
+    assert sanitize_csv_cell("  -0.42") == "  -0.42"

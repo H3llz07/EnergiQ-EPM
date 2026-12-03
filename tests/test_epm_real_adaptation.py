@@ -247,8 +247,18 @@ def test_open_arrears_resolve_h02_vs_h04_and_h15_savings_alignment():
     recs = generate_recommendations(enriched, cfg.offers)
     h15_recs = [r for r in recs.filter(pl.col("household_id") == "H15").iter_rows(named=True)]
     h15_row = enriched.filter(pl.col("household_id") == "H15").row(0, named=True)
-    sim = simulate_household_actions(h15_row, h15_recs, [r["offer_id"] for r in h15_recs[:2]])
-    expected_cop = sum(r["saving_cop_month"] for r in h15_recs[:2])
+    chosen = h15_recs[:2]
+    sim = simulate_household_actions(h15_row, h15_recs, [r["offer_id"] for r in chosen])
+    raw_kwh = sum(float(r["saving_kwh_month"]) for r in chosen)
+    raw_cop = sum(float(r["saving_cop_month"]) for r in chosen)
+    rem = 1.0
+    for r in chosen:
+        rem *= 1.0 - min(0.55, float(r["saving_kwh_month"]) / float(h15_row["monthly_kwh"]))
+    comp_kwh = round(float(h15_row["monthly_kwh"]) * min(0.55, 1.0 - rem), 2)
+    expected_cop = round(
+        min(raw_cop * (comp_kwh / raw_kwh), float(h15_row["current_bill_cop"]) * 0.55), 2
+    )
+    assert sim["saving_cop_month"] <= raw_cop
     assert sim["saving_cop_month"] == pytest.approx(expected_cop, rel=1e-2)
 
 

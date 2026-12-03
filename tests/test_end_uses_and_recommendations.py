@@ -381,7 +381,11 @@ def test_tariff_risk_metadata_active_unit_cop_and_mora_cop_at_risk() -> None:
     assert res.model_metrics["mora_cop_at_risk"] >= 0.0
     rows = {r["household_id"]: r for r in res.scores.iter_rows(named=True)}
     assert rows["HH_0001"]["active_unit_cop"] == pytest.approx(813.75, abs=0.1)
-    assert rows["HH_0001"]["effective_tariff_cop_per_kwh"] == pytest.approx(813.75, abs=0.1)
+    # Net effective tariff applies the household subsidy ratio: 65,000 / (215,000 + 65,000)
+    expected_net_tariff = 813.75 * (215000.0 / (215000.0 + 65000.0))
+    assert rows["HH_0001"]["effective_tariff_cop_per_kwh"] == pytest.approx(
+        expected_net_tariff, abs=0.5
+    )
     assert rows["HH_0001"]["billed_kwh"] == pytest.approx(225.0, abs=0.1)
 
 
@@ -444,3 +448,59 @@ def test_end_uses_kwh_cop_and_nilm_portfolio_bridge_caveats() -> None:
 
     ducha_recs = recs_df.filter(pl.col("household_id") == "H_DUCHA")
     assert "ducha_picos_cortos" in ducha_recs["linked_nilm_signal_key"].to_list()
+
+
+def test_layer1_continuous_baseload_preserves_daytime_and_recs_enforce_solar_mutex() -> None:
+    cfg = EnergiQConfig.load(Path("configs"))
+    hh = (
+        _sample_households()
+        .head(2)
+        .with_columns(
+            pl.Series("tariff_risk_score", [75.0, 25.0]),
+            pl.Series("tariff_risk_level", ["alto", "bajo"]),
+            pl.Series("delinquency_probability", [0.75, 0.12]),
+            pl.Series("current_bill_cop", [200_000.0, 260_000.0]),
+            pl.Series("solar_export_share", [0.18, 0.22]),
+            pl.Series("short_spike_intensity", [0.40, 0.20]),
+            pl.Series("reactive_intensity", [0.20, 0.15]),
+            pl.Series("night_p10_kwh", [0.18, 0.30]),
+            pl.Series("stratum", ["2", "4"]),
+        )
+    )
+    hourly = pl.DataFrame(
+        {
+            "household_id": ["HH_0001"] * 24 + ["HH_0002"] * 24,
+            "hour": list(range(24)) * 2,
+            # Daytime (06..17) above continuous 24h floor so bloque_diurno_pct > 0
+            "household_kwh": (
+                [0.20] * 6
+                + [0.28] * 12
+                + [0.65] * 4
+                + [0.22] * 2
+                + [0.35] * 6
+                + [0.48] * 12
+                + [0.60] * 4
+                + [0.35] * 2
+            ),
+            "is_anomaly": [False] * 48,
+        }
+    )
+    eu_df = estimate_end_uses_two_layers(hh, hourly, cfg.end_use_proxies)
+    for r in eu_df.iter_rows(named=True):
+        assert r["bloque_diurno_pct"] > 0.0
+        total_l1 = (
+            r["carga_base_pct"]
+            + r["bloque_diurno_pct"]
+            + r["pico_nocturno_pct"]
+            + r["componente_reactiva_o_picos_pct"]
+        )
+        assert total_l1 == pytest.approx(100.0, abs=0.1)
+
+    recs_df = generate_recommendations(hh, cfg.offers)
+    solar_ids = {"SOLAR", "SOLAR_COMUNITARIA", "SOLAR_BATERIAS"}
+    for r_hh in hh.iter_rows(named=True):
+        hid = r_hh["household_id"]
+        sub = recs_df.filter(pl.col("household_id") == hid)
+        chosen_solar = [oid for oid in sub["offer_id"].to_list() if oid in solar_ids]
+        assert len(chosen_solar) <= 1
+        assert (sub["saving_cop_month"] <= float(r_hh["current_bill_cop"]) * 0.55 + 1e-2).all()

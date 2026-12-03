@@ -12,7 +12,7 @@ const LAYER1_ITEMS = [
     key: "carga_base_pct" as const,
     kwhKey: "carga_base_kwh_month" as const,
     copKey: "carga_base_cop_month" as const,
-    label: "Carga base nocturna (00:00–05:00)",
+    label: "Carga base continua (24h)",
     color: "#1F5E43",
   },
   {

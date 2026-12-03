@@ -63,6 +63,7 @@ def _build_correlation_copy(
     strength: str,
     direction: str,
     has_data: bool,
+    peak_window_text: str = "18:00 y 22:00",
 ) -> tuple[str, str]:
     """Generate clear neutral-Spanish headline and interpretation per correlation axis."""
     if not has_data or p_value is None:
@@ -114,7 +115,7 @@ def _build_correlation_copy(
                 f"Mayor consumo en punta reduce el ICE (ρ = {rho:.2f})",
                 (
                     f"Se observa una relación {strength} inversa: concentrar energía entre "
-                    f"18:00 y 21:00 penaliza el desempeño relativo frente a pares "
+                    f"{peak_window_text} penaliza el desempeño relativo frente a pares "
                     f"(p = {p_value:.3f}{q_text})." + structural_note
                 ),
             )
@@ -441,7 +442,7 @@ def compute_portfolio_correlations(
     households_df: pl.DataFrame,
     hourly_profiles_df: pl.DataFrame,
     notifications_df: pl.DataFrame | None = None,
-    peak_hours: tuple[int, ...] = (18, 19, 20),
+    peak_hours: tuple[int, ...] = (18, 19, 20, 21),
 ) -> CorrelationAuditResult:
     """Compute Spearman correlations and clear findings over sufficient households."""
     suff = households_df.filter(pl.col("coverage_status") == "sufficient")
@@ -505,7 +506,7 @@ def compute_portfolio_correlations(
             "nilm_base_vs_coherence",
             "senales_nilm",
             "carga_base_pct",
-            "Carga base nocturna (%)",
+            "Carga base continua 24h (%)",
             "coherence_score",
             "Coherencia NILM",
         ),
@@ -582,6 +583,11 @@ def compute_portfolio_correlations(
         for rank_pos, orig_idx in enumerate(ranked):
             raw_entries[orig_idx]["q_value"] = round(raw_q[rank_pos], 6)
 
+    peak_win_text = (
+        f"{min(peak_hours):02d}:00 y {max(peak_hours) + 1:02d}:00"
+        if peak_hours
+        else "18:00 y 22:00"
+    )
     for entry in raw_entries:
         has_data = bool(entry.pop("_has_data"))
         headline, interpretation = _build_correlation_copy(
@@ -595,6 +601,7 @@ def compute_portfolio_correlations(
             strength=str(entry["strength"]),
             direction=str(entry["direction"]),
             has_data=has_data,
+            peak_window_text=peak_win_text,
         )
         entry["headline"] = headline
         entry["interpretation"] = interpretation

@@ -2,7 +2,6 @@
 
 import csv
 import io
-import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -16,40 +15,16 @@ from apps.api.store import ArtifactStore
 from energiq.analytics.recommendations import build_portfolio_csv_text
 from energiq.analytics.simulation import build_el_nino_scenarios_rows
 from energiq.config import EnergiQConfig
-from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
+from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES, sanitize_csv_text
 
 router = APIRouter(tags=["exports"])
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_PURE_NUMBER_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$")
 _CSV_RESPONSE_SPEC: dict[int | str, dict[str, Any]] = {200: {"content": {"text/csv": {}}}}
-
-
-def _sanitize_csv_cell(value: Any) -> Any:
-    """Neutralize CSV formula injection on string cells without altering pure numbers."""
-    if not isinstance(value, str) or not value:
-        return value
-    if value[0] in _FORMULA_PREFIXES and not _PURE_NUMBER_RE.match(value.strip()):
-        return f"'{value}"
-    return value
-
-
-def _sanitize_csv_text(csv_text: str) -> str:
-    """Apply formula-injection sanitization across every cell of serialized CSV text."""
-    clean = csv_text.lstrip("\ufeff")
-    if not clean:
-        return ""
-    reader = csv.reader(io.StringIO(clean))
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    for row in reader:
-        writer.writerow([_sanitize_csv_cell(cell) for cell in row])
-    return buf.getvalue()
 
 
 def _stream_utf8_bom_text(text: str) -> Iterator[bytes]:
     yield b"\xef\xbb\xbf"
-    sanitized = _sanitize_csv_text(text)
+    sanitized = sanitize_csv_text(text)
     chunk_size = 65_536
     for idx in range(0, len(sanitized), chunk_size):
         yield sanitized[idx : idx + chunk_size].encode("utf-8")

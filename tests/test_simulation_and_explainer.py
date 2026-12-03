@@ -112,9 +112,13 @@ def test_simulate_household_actions_and_deterministic_explainer():
     ]
 
     sim = simulate_household_actions(household, recs, ["OFF_PEAK_SHIFT", "OFF_LED_UPGRADE"])
-    assert sim["saving_kwh_month"] == pytest.approx(27.6, rel=1e-3)
-    assert sim["saving_cop_month"] == pytest.approx(24564.0, rel=1e-3)
-    assert sim["new_estimated_bill_cop"] == pytest.approx(213600.0 - 24564.0, rel=1e-3)
+    expected_eff_frac = 1.0 - (1.0 - 14.4 / 240.0) * (1.0 - 13.2 / 240.0)
+    expected_kwh = round(240.0 * expected_eff_frac, 2)
+    expected_cop = round(24564.0 * (expected_kwh / 27.6), 2)
+    assert sim["saving_kwh_month"] < 27.6
+    assert sim["saving_kwh_month"] == pytest.approx(expected_kwh, rel=1e-3)
+    assert sim["saving_cop_month"] == pytest.approx(expected_cop, rel=1e-3)
+    assert sim["new_estimated_bill_cop"] == pytest.approx(213600.0 - expected_cop, rel=1e-3)
     assert sim["collective_mw_if_adopted"] > 0.0
     assert sim["projected_ice_score"] >= household["ice_score"]
     assert 0.0 <= sim["projected_delinquency_probability"] <= 1.0
@@ -409,3 +413,75 @@ def test_el_nino_creg_101_120_cop_and_no_double_counting() -> None:
     )
     assert exp_ice["key_numbers"]["personal_peak_hour"] == 8
     assert "08:00" in exp_ice["explanation"]
+
+
+def test_simulate_el_nino_zero_rebound_peak_and_yaml_preset_authority() -> None:
+    cfg = EnergiQConfig.load(Path("configs"))
+    n = 40
+    hh_ids = [f"HH_{i:04d}" for i in range(1, n + 1)]
+    df = pl.DataFrame(
+        {
+            "household_id": hh_ids,
+            "coverage_status": ["sufficient"] * n,
+            "monthly_kwh": [320.0] * n,
+            "peak_kw": [1.4] * n,
+            "tariff_risk_score": [30.0] * n,
+            "tariff_risk_level": ["bajo"] * n,
+            "current_bill_cop": [240_000.0] * n,
+            "days_overdue": [0] * n,
+        }
+    )
+    hourly_rows = [
+        {
+            "household_id": hid,
+            "hour": h,
+            "household_kwh": (
+                1.4
+                if h in (18, 19, 20)
+                else (0.95 if h == 21 else (0.55 if 6 <= h <= 17 else 0.30))
+            ),
+        }
+        for hid in hh_ids
+        for h in range(24)
+    ]
+    hourly = pl.DataFrame(hourly_rows)
+
+    crit = simulate_el_nino(
+        df,
+        hourly,
+        {
+            "preset": "ambicioso",
+            "adoption_rate": 0.05,
+            "peak_shift_pct": 0.05,
+            "tariff_increase_pct": 0.01,
+            "horizon_months": 6,
+        },
+        cfg.el_nino,
+    )
+    curve = crit["hourly_curve"]
+    base_max = max(pt["baseline_kw"] for pt in curve)
+    flex_max = max(pt["flexible_kw"] for pt in curve)
+    assert flex_max <= base_max
+    rebound_hours = [pt["hour"] for pt in curve if pt["flexible_kw"] > pt["baseline_kw"]]
+    assert rebound_hours
+    assert all(6 <= h <= 17 for h in rebound_hours)
+
+    # Preset "ambicioso" must ignore custom slider overrides and match authoritative YAML values
+    crit_clean = simulate_el_nino(df, hourly, {"preset": "ambicioso"}, cfg.el_nino)
+    assert crit["cohort_avoided_peak_mw"] == crit_clean["cohort_avoided_peak_mw"]
+    assert crit["cohort_saved_gwh"] == crit_clean["cohort_saved_gwh"]
+
+    # Preset "personalizado" honors explicit caller overrides
+    custom = simulate_el_nino(
+        df,
+        hourly,
+        {
+            "preset": "personalizado",
+            "adoption_rate": 0.10,
+            "peak_shift_pct": 0.10,
+            "tariff_increase_pct": 0.05,
+            "horizon_months": 6,
+        },
+        cfg.el_nino,
+    )
+    assert custom["cohort_avoided_peak_mw"] < crit["cohort_avoided_peak_mw"]
