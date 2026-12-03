@@ -49,8 +49,8 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
 
   return (
     <div className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-5 print:gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 print:pb-3 border-b border-border-epm">
-        <div className="space-y-1.5">
+      <div className="flex flex-wrap print:flex-nowrap items-start justify-between gap-4 pb-4 print:pb-3 border-b border-border-epm">
+        <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-ink">
               Índice de Comportamiento Energético (ICE)
@@ -75,7 +75,7 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
           </p>
         </div>
 
-        <div className="flex items-baseline gap-2 bg-canvas border border-border-epm rounded-xl px-4 py-2.5">
+        <div className="flex items-baseline gap-2 bg-canvas border border-border-epm rounded-xl px-4 py-2.5 shrink-0">
           <span className="text-4xl font-extrabold text-ink tabular-nums leading-none">
             {formatDec1(household.ice_score)}
           </span>
