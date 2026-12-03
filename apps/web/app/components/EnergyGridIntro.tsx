@@ -285,7 +285,7 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
               transition={{ duration: 0.4, ease: EASE_EXECUTIVE }}
               className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-[#8CF0BA]"
             >
-              Grupo EPM · Red AMI Activa
+              Grupo EPM
             </m.div>
             <div>
               <m.p
@@ -303,7 +303,7 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
               transition={{ duration: 0.45, delay: 0.92, ease: EASE_EXECUTIVE }}
               className="text-xs sm:text-base font-medium text-white/80 tracking-wide"
             >
-              Del Medidor a la Acción · 100% Local
+              Del Medidor a la Acción
             </m.p>
           </div>
         </m.div>
