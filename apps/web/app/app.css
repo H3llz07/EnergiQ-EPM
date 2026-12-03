@@ -287,7 +287,7 @@ dialog.epm-modal[open]::backdrop {
   .print-tab-panel {
     break-before: page;
     page-break-before: always;
-    padding-top: 12mm !important;
+    padding-top: 10mm !important;
   }
 
   .print-section-heading {
@@ -305,7 +305,7 @@ dialog.epm-modal[open]::backdrop {
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 12mm 14mm !important;
+    padding: 10mm 14mm !important;
     box-sizing: border-box !important;
   }
 
