@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   BellRing,
   Check,
@@ -270,19 +271,21 @@ export function EpmAdvisoryCard({
         </div>
       </section>
 
-      <AnimatePresence>
-        {open && (
-          <m.div
-            key="epm-advisory-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14201A]/40 backdrop-blur-[2px] no-print"
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <m.div
+                key="epm-advisory-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setOpen(false);
+                }}
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14201A]/40 backdrop-blur-[2px] no-print"
+              >
             <m.div
               ref={panelRef}
               role="dialog"
@@ -471,8 +474,10 @@ export function EpmAdvisoryCard({
               </div>
             </m.div>
           </m.div>
+            )}
+          </AnimatePresence>,
+          document.body,
         )}
-      </AnimatePresence>
     </>
   );
 }

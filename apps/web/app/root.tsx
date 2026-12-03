@@ -88,9 +88,16 @@ export default function App({ loaderData }: Route.ComponentProps) {
 export function HydrateFallback() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-canvas text-ink px-4">
-      <div className="rounded-2xl border border-border-epm bg-surface px-6 py-5 shadow-[var(--shadow-card)] text-center space-y-1.5">
+      <div className="max-w-sm rounded-2xl border border-border-epm bg-surface px-6 py-5 shadow-[var(--shadow-card)] text-center space-y-2.5">
+        <div
+          aria-hidden="true"
+          className="size-5 animate-spin rounded-full border-2 border-epm-primary/25 border-t-epm-primary mx-auto"
+        />
         <p className="text-sm font-semibold text-ink">Cargando EnergiQ…</p>
-        <p className="text-xs text-ink-muted">Preparando entorno analítico local</p>
+        <p className="text-xs text-ink-muted leading-relaxed">
+          Conectando con el motor analítico (si el servidor demo estuvo inactivo, puede tardar hasta
+          45 segundos en iniciar).
+        </p>
       </div>
     </div>
   );
@@ -121,9 +128,16 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         <h1 className="text-xl font-bold text-ink">{heading}</h1>
         <p className="text-sm text-ink-muted">{description}</p>
         <div className="pt-2 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center rounded-xl bg-epm-primary px-4 py-2 text-sm font-semibold text-white hover:bg-epm-deep transition-colors cursor-pointer"
+          >
+            Reintentar conexión
+          </button>
           <Link
             to="/"
-            className="inline-flex items-center justify-center rounded-xl bg-epm-primary px-4 py-2 text-sm font-semibold text-white hover:bg-epm-deep transition-colors"
+            className="inline-flex items-center justify-center rounded-xl border border-border-epm bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle transition-colors"
           >
             Volver al inicio
           </Link>

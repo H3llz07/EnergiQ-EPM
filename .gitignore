@@ -11,6 +11,11 @@ outputs/*.csv
 outputs/*.html
 outputs/*.ipynb
 outputs/*.pdf
+outputs/*.json
+outputs/*.zip
+outputs/*.xlsx
+outputs/entrega_epm/
+outputs/estudio_equipo/
 !outputs/.gitkeep
 
 # Python

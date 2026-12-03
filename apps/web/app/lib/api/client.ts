@@ -87,8 +87,99 @@ function formatErrorDetail(errorPayload: unknown, status: number): string {
   return fallback;
 }
 
+export const COLD_START_RETRY_DELAYS_MS = [1500, 3000, 5000] as const;
+
+const RETRYABLE_GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+const defaultFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) {
+    return signal.reason;
+  }
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError(signal));
+  }
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+      signal?.removeEventListener("abort", onAbort);
+      reject(createAbortError(signal));
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    timerId = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+  });
+}
+
+/**
+ * Wraps fetch to retry idempotent GET requests during Render Free cold starts
+ * (502/503/504 or transient network errors) while honoring AbortSignal.
+ */
+export function createColdStartFetch(
+  baseFetch: typeof fetch = defaultFetch,
+  retryDelaysMs: readonly number[] = COLD_START_RETRY_DELAYS_MS,
+): typeof fetch {
+  return async (input, init) => {
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      const reqInput = input instanceof Request ? input.clone() : input;
+      try {
+        const response = await baseFetch(reqInput, init);
+        if (
+          method === "GET" &&
+          RETRYABLE_GATEWAY_STATUSES.has(response.status) &&
+          attempt < retryDelaysMs.length
+        ) {
+          await sleepWithAbort(retryDelaysMs[attempt]!, signal);
+          continue;
+        }
+        return response;
+      } catch (error) {
+        if (
+          isAbortError(error) ||
+          signal?.aborted ||
+          method !== "GET" ||
+          attempt >= retryDelaysMs.length
+        ) {
+          throw error;
+        }
+        await sleepWithAbort(retryDelaysMs[attempt]!, signal);
+      }
+    }
+
+    throw new Error("Cold-start retry loop exited unexpectedly.");
+  };
+}
+
 const rawClient = createClient<paths>({
   baseUrl: getApiBaseUrl(),
+  fetch: createColdStartFetch(),
   headers: {
     Accept: "application/json",
   },

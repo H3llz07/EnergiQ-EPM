@@ -7,12 +7,16 @@ services:
     healthCheckPath: /health
     envVars:
       - key: DATASET_MODE
-        value: synthetic_demo
+        value: epm_real
       - key: DATA_PATH
         value: /app/data/processed
       - key: OUTPUTS_PATH
         value: /app/outputs
       - key: CONFIG_PATH
         value: /app/configs
+      - key: ARTIFACTS_SECRET_FILE
+        value: /etc/secrets/epm_artifacts.tar.gz.b64
       - key: ALLOWED_ORIGINS
         value: '["https://energiq.vercel.app","http://localhost:5173"]'
+      - key: ALLOWED_ORIGIN_REGEX
+        value: '^https://energiq[a-z0-9-]*\.vercel\.app$'
