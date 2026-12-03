@@ -21,6 +21,7 @@ import {
   type QuestionKey,
 } from "~/lib/api/client";
 import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
+import { exportHouseholdPdf } from "~/lib/print";
 import type { Route } from "./+types/hogar.$id";
 
 const CREG_BAND_META: Record<
@@ -283,7 +284,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => exportHouseholdPdf(household.household_id)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-border-epm bg-surface text-xs font-semibold text-ink hover:bg-subtle transition-[transform,background-color] duration-150 active:scale-[0.96]"
             >
               <Printer className="size-3.5" strokeWidth={1.9} aria-hidden="true" />

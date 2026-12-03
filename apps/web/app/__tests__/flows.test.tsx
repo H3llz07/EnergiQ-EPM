@@ -11,6 +11,7 @@ import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { AppStateProvider } from "~/context/AppStateContext";
 import { EpmAdvisoryCard } from "~/components/household/EpmAdvisoryCard";
 import { HourlyCurveChart, HourlyCurveTooltip } from "~/components/household/HourlyCurveChart";
+import { exportHouseholdPdf } from "~/lib/print";
 import { IceSummaryCard } from "~/components/household/IceSummaryCard";
 import { LocalExplainerPanel } from "~/components/household/LocalExplainerPanel";
 import {
@@ -1168,5 +1169,21 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(modalTrigger).toHaveClass("no-print");
     expect(screen.getByText(/Canales oficiales de atención EPM/i)).toBeInTheDocument();
     expect(screen.getByText(/604 44 44 115/)).toBeInTheDocument();
+  });
+
+  it("exportHouseholdPdf assigns a clean PDF filename title, calls window.print, and restores document.title on afterprint", () => {
+    const originalTitle = document.title;
+    document.title = "EnergiQ — Del Medidor a la Acción";
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {
+      expect(document.title).toBe("EnergiQ_Ficha_H01");
+    });
+
+    exportHouseholdPdf("H01");
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.title).toBe("EnergiQ — Del Medidor a la Acción");
+
+    document.title = originalTitle;
   });
 });

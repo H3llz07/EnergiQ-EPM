@@ -288,8 +288,8 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
 
       <div className="print-only print-chart-box w-full overflow-hidden" aria-hidden="true">
         <ComposedChart
-          width={650}
-          height={240}
+          width={640}
+          height={235}
           data={chartData}
           margin={{ top: 34, right: 20, left: 4, bottom: 8 }}
         >

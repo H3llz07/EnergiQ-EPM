@@ -241,12 +241,12 @@ dialog.epm-modal[open]::backdrop {
 }
 
 /* Clean executive PDF/Print layout for /hogar/:id */
-@media print {
-  @page {
-    size: A4 portrait;
-    margin: 12mm;
-  }
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
 
+@media print {
   *,
   *::before,
   *::after {
@@ -287,6 +287,7 @@ dialog.epm-modal[open]::backdrop {
   .print-tab-panel {
     break-before: page;
     page-break-before: always;
+    padding-top: 12mm !important;
   }
 
   .print-section-heading {
@@ -304,7 +305,8 @@ dialog.epm-modal[open]::backdrop {
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 12mm 14mm !important;
+    box-sizing: border-box !important;
   }
 
   .print-full-width > div {
