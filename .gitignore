@@ -18,6 +18,10 @@ outputs/entrega_epm/
 outputs/estudio_equipo/
 !outputs/.gitkeep
 
+# Local pitch video & HyperFrames assets (never commit epm_real recordings or renders)
+video-pitch*/
+docs/06-DEMO-SCRIPT-3MIN-alt1.md
+
 # Python
 .venv/
 __pycache__/

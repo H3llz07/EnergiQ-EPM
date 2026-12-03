@@ -6,6 +6,8 @@ data/interim/
 data/processed/*.parquet
 data/processed/*.json
 outputs/
+video-pitch*/
+docs/06-DEMO-SCRIPT-3MIN-alt1.md
 apps/web/node_modules/
 apps/web/build/
 apps/web/.react-router/

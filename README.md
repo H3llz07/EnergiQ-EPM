@@ -1,6 +1,20 @@
 # EnergiQ — Inteligencia del Comportamiento Energético Residencial (EPM)
 
-Plataforma analítica reproducible y aplicación web local para convertir telemetría AMI horaria y facturación residencial en decisiones accionables para EPM y sus usuarios (**Hackatón Innóvate Grupo EPM 2026**).
+Plataforma analítica reproducible y aplicación web para convertir telemetría AMI horaria y facturación residencial en decisiones accionables para EPM y sus usuarios (**Hackatón Innóvate Grupo EPM 2026**).
+
+---
+
+## Acceso en Vivo para Evaluación (Jurados)
+
+| Recurso | Enlace verificable | Descripción |
+| :--- | :--- | :--- |
+| **Video Pitch (3 minutos)** | [https://youtu.be/vI7FTlnk6cM](https://youtu.be/vI7FTlnk6cM) | Presentación oficial *«EnergiQ — Del Medidor AMI a la Acción»* (pública en YouTube). |
+| **Aplicación Web (SPA · Modo EPM y Modo Hogar)** | [https://energiq-epm.vercel.app/](https://energiq-epm.vercel.app/) | Interfaz desplegada en Vercel sobre los 22 hogares anonimizados (`H01–H22`), con simulador El Niño, Estudio de Campaña App EPM y fichas imprimibles PDF. |
+| **API REST y Swagger UI (OpenAPI)** | [https://energiq-api.onrender.com/docs](https://energiq-api.onrender.com/docs) | Documentación interactiva FastAPI para probar endpoints de portafolio, diagnósticos, simulación y exportables CSV. |
+| **Estado del Servicio y Auditoría JSON** | [`/health`](https://energiq-api.onrender.com/health) · [`/api/diagnostics/data-status`](https://energiq-api.onrender.com/api/diagnostics/data-status) | Verificación en tiempo real de `artifacts_ready: true`, `dataset_mode: "epm_real"` y métricas auditadas. |
+| **Repositorio Oficial** | [https://github.com/H3llz07/EnergiQ-EPM](https://github.com/H3llz07/EnergiQ-EPM) | Código fuente, pruebas, notebook reproducible de 9 fases y documentación técnica completa. |
+
+> **Nota operativa:** El backend en Render corre en plan gratuito (hiberna tras ~15 min de inactividad). Si entra en reposo, el primer ingreso tarda ~30–45 s y el cliente web reintenta automáticamente hasta completar la carga.
 
 ---
 
@@ -75,7 +89,7 @@ Para ver comandos detallados y pruebas rápidas con `curl`, consulta [QUICKGUIDE
 
 - **Cero datos crudos en el repositorio:** `data/raw/`, `data/interim/`, `data/processed/*.parquet|json` y `outputs/` están excluidos en [.gitignore](.gitignore) y [.dockerignore](.dockerignore). No se suben CSVs, lecturas horarias ni tablas de facturas individuales.
 - **Cero llamadas externas o LLMs en la nube sobre datos EPM:** toda la analítica y el explicador en español (`explainer.py`) se ejecutan 100 % en local.
-- **Despliegue en nube protegido:** los entornos públicos (Vercel / Render) operan estrictamente en `DATASET_MODE=synthetic_demo` con bloqueo `403 Forbidden` si existieran artefactos `epm_real`.
+- **Despliegue en nube protegido:** el entorno de evaluación ([energiq-epm.vercel.app](https://energiq-epm.vercel.app/) + [energiq-api.onrender.com/docs](https://energiq-api.onrender.com/docs)) opera en `DATASET_MODE=epm_real` sirviendo **exclusivamente artefactos procesados derivados anonimizados** (`H01–H22`, ~131 KB) cargados mediante un **Secret File** de Render (`/etc/secrets/epm_artifacts.tar.gz.b64`), con **0 bytes** de lecturas horarias ni facturas crudas en Git o en la nube. En clones limpios o entornos sin secreto, la aplicación opera en `DATASET_MODE=synthetic_demo` con bloqueo activo `403 Forbidden` si intentara leer artefactos `epm_real`.
 - **Variables ausentes por protección de datos:** el dataset oficial no incluye `estrato`, `ubicación`, `tipo de vivienda` ni `notificaciones de la app`; EnergiQ no inventa estas columnas y documenta explícitamente sus supuestos en el pipeline, la UI (`/epm/auditoria`) y la metodología.
 
 ---
