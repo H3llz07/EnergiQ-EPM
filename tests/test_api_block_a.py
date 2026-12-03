@@ -5,8 +5,9 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.api.config import settings
-from apps.api.main import app
+from apps.api.bootstrap import bootstrap_epm_artifacts, extract_artifacts_bundle
+from apps.api.config import ApiSettings, settings
+from apps.api.main import app, create_app
 
 
 def _seed_processed_artifacts(data_dir: Path, dataset_mode: str = "synthetic_demo") -> None:
@@ -444,3 +445,125 @@ def test_block_a_exposes_audit_creg_segment_savings_and_pillar_matrix(
     assert by_seg["eficiente_estable"]["potential_saving_cop_month"] == pytest.approx(
         19580.0, abs=1e-2
     )
+
+
+def test_cors_allows_matching_origin_regex_and_blocks_unmatched() -> None:
+    custom_app = create_app(
+        ApiSettings(
+            ALLOWED_ORIGINS=["http://localhost:5173"],
+            ALLOWED_ORIGIN_REGEX=r"^https://energiq[a-z0-9-]*\.vercel\.app$",
+        )
+    )
+    client = TestClient(custom_app)
+
+    for origin in ("https://energiq-epm.vercel.app", "https://energiq-pr-49.vercel.app"):
+        preflight = client.options(
+            "/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == origin
+
+        resp = client.get("/health", headers={"Origin": origin})
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == origin
+
+    blocked = client.get("/health", headers={"Origin": "https://otro-sitio.vercel.app"})
+    assert blocked.status_code == 200
+    assert "access-control-allow-origin" not in blocked.headers
+
+
+def test_blank_origin_regex_normalizes_to_none() -> None:
+    blank_settings = ApiSettings(
+        ALLOWED_ORIGINS=["http://localhost:5173"],
+        ALLOWED_ORIGIN_REGEX="   ",
+    )
+    assert blank_settings.ALLOWED_ORIGIN_REGEX is None
+
+    empty_settings = ApiSettings(
+        ALLOWED_ORIGINS=["http://localhost:5173"],
+        ALLOWED_ORIGIN_REGEX="",
+    )
+    assert empty_settings.ALLOWED_ORIGIN_REGEX is None
+
+    client = TestClient(create_app(empty_settings))
+    resp = client.get("/health", headers={"Origin": "https://random-site.example"})
+    assert resp.status_code == 200
+    assert "access-control-allow-origin" not in resp.headers
+
+
+def test_bootstrap_epm_artifacts_extracts_secret_bundle_and_rejects_traversal(
+    tmp_path: Path,
+) -> None:
+    import base64
+    import io
+    import tarfile
+
+    source_dir = tmp_path / "src_processed"
+    source_dir.mkdir()
+    _seed_processed_artifacts(source_dir, dataset_mode="epm_real")
+    pl.DataFrame({"household_id": ["HH_0001"], "hour": [0], "household_kwh": [0.5]}).write_parquet(
+        source_dir / "hourly_profiles.parquet"
+    )
+    pl.DataFrame({"household_id": ["HH_0001"], "timestamp": ["2026-01-01T00:00:00"]}).write_parquet(
+        source_dir / "anomaly_events.parquet"
+    )
+    pl.DataFrame({"household_id": ["HH_0001"], "offer_id": ["prepago"]}).write_parquet(
+        source_dir / "recommendations.parquet"
+    )
+    (source_dir / "payment_model.json").write_text(
+        '{"supervised_model_used": true}',
+        encoding="utf-8",
+    )
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for f in sorted(source_dir.iterdir()):
+            tf.add(f, arcname=f.name)
+    secret_file = tmp_path / "epm_artifacts.tar.gz.b64"
+    secret_file.write_text(
+        base64.b64encode(buf.getvalue()).decode("ascii") + "\n",
+        encoding="utf-8",
+    )
+
+    target_dir = tmp_path / "target_processed"
+    status = bootstrap_epm_artifacts(
+        ApiSettings(
+            DATASET_MODE="epm_real",
+            DATA_PATH=target_dir,
+            ARTIFACTS_SECRET_FILE=secret_file,
+        )
+    )
+    assert status == "extracted:6"
+    extracted_audit = json.loads((target_dir / "audit_metrics.json").read_text(encoding="utf-8"))
+    assert extracted_audit["dataset_mode"] == "epm_real"
+
+    bad_buf = io.BytesIO()
+    with tarfile.open(fileobj=bad_buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo(name="../evil.txt")
+        payload = b"hack"
+        info.size = len(payload)
+        tf.addfile(info, io.BytesIO(payload))
+    bad_secret = tmp_path / "bad.b64"
+    bad_secret.write_text(base64.b64encode(bad_buf.getvalue()).decode("ascii"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Disallowed tar entry"):
+        extract_artifacts_bundle(bad_secret, tmp_path / "bad_target")
+
+
+def test_bootstrap_epm_artifacts_requires_epm_real_source(tmp_path: Path) -> None:
+    data_dir = tmp_path / "processed"
+    data_dir.mkdir()
+    _seed_processed_artifacts(data_dir, dataset_mode="synthetic_demo")
+
+    with pytest.raises(FileNotFoundError, match="ARTIFACTS_SECRET_FILE"):
+        bootstrap_epm_artifacts(
+            ApiSettings(
+                DATASET_MODE="epm_real",
+                DATA_PATH=data_dir,
+                ARTIFACTS_SECRET_FILE=tmp_path / "missing.b64",
+            )
+        )
