@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BrandLogo } from "~/components/BrandLogo";
 import { EnergyGridIntro } from "~/components/EnergyGridIntro";
 import {
   ConceptHintButton,
@@ -281,5 +282,28 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
     const drawer = await screen.findByRole("dialog", { name: /Diccionario de conceptos/i });
     expect(within(drawer).getByRole("heading", { name: /Spearman/i })).toBeInTheDocument();
     expect(within(drawer).getByRole("heading", { name: /BH-FDR/i })).toBeInTheDocument();
+  });
+
+  it("BrandLogo renders official Grupo EPM lockup by default and compact EnergiQ emblem when collapsed", () => {
+    const { container, rerender } = render(<BrandLogo />);
+    expect(
+      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
+    ).not.toBeNull();
+    expect(
+      screen.getByText((_, node) => node?.tagName === "SPAN" && node?.textContent === "EnergiQ"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Del Medidor a la Acción")).toBeInTheDocument();
+
+    rerender(<BrandLogo size="sm" />);
+    expect(
+      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
+    ).toHaveClass("h-[15px]");
+
+    rerender(<BrandLogo compact />);
+    expect(
+      container.querySelector("svg[viewBox='133.04 203.13 154.99 30.30']"),
+    ).toBeNull();
+    expect(container.querySelector("svg[viewBox='0 0 32 32']")).not.toBeNull();
+    expect(screen.queryByText("Del Medidor a la Acción")).not.toBeInTheDocument();
   });
 });

@@ -95,16 +95,16 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
   const renderNavContent = (collapsed: boolean, isMobile = false) => (
     <div className="flex flex-col h-full">
       <div
-        className={`h-16 px-4 border-b border-border-epm flex items-center ${
-          collapsed ? "justify-center" : "justify-between"
+        className={`h-16 border-b border-border-epm flex items-center ${
+          collapsed ? "px-4 justify-center" : "px-3 justify-between gap-1.5"
         }`}
       >
         <Link
           to="/"
           aria-label="Ir a portada de EnergiQ"
-          className="focus-visible:rounded-lg"
+          className="focus-visible:rounded-lg min-w-0"
         >
-          <BrandLogo compact={collapsed} />
+          <BrandLogo compact={collapsed} size="sm" />
         </Link>
         {!collapsed && !isMobile && (
           <button

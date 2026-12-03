@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Download, Printer, Scale } from "lucide-react";
 import { isRouteErrorResponse, Link, useNavigate } from "react-router";
 import { AppShell } from "~/components/AppShell";
+import { BrandLogo } from "~/components/BrandLogo";
 import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
 import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
@@ -308,9 +309,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
       <div className="print-only border-b border-border-epm pb-2.5 mb-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-epm-deep">
-              EnergiQ — Del Medidor a la Acción (EPM)
-            </p>
+            <BrandLogo size="sm" className="mb-1" />
             <h1 className="text-xl font-bold text-ink">
               Ficha Energética del Hogar {household.household_id}
             </h1>
