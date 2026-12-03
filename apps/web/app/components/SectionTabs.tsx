@@ -144,11 +144,12 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
               }}
               role="tabpanel"
               aria-labelledby={tabDomId}
+              className="print-tab-panel"
               hidden={isSelected ? undefined : ("until-found" as unknown as boolean)}
             >
               <div className={isSelected ? "view-enter" : ""}>
                 {tab.printTitle && (
-                  <h2 className="print-only text-sm font-bold text-epm-deep uppercase tracking-wide mt-4 mb-2">
+                  <h2 className="print-only print-section-heading text-xs font-bold text-epm-deep uppercase tracking-wide mt-0 mb-3">
                     {tab.printTitle}
                   </h2>
                 )}

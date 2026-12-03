@@ -74,7 +74,7 @@ export function LocalExplainerPanel({
   return (
     <section
       id="explicador-local"
-      className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)] print-break-avoid"
+      className="rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-4 space-y-5 print:space-y-3 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function LocalExplainerPanel({
               {explainResult?.explanation ?? "Consultando métricas locales del hogar..."}
             </p>
             {explainResult && (
-              <dl className="pt-2 border-t border-border-epm grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+              <dl className="pt-2 border-t border-border-epm grid grid-cols-2 print:grid-cols-3 gap-2 text-[11px] tabular-nums">
                 {Object.entries(explainResult.key_numbers).map(([k, v]) => (
                   <div key={k} className="rounded-lg bg-surface border border-border-epm px-2.5 py-1.5">
                     <dt className="text-ink-muted leading-snug break-words">

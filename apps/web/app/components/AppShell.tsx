@@ -365,7 +365,7 @@ export function WorkspaceChrome({ title, subtitle, headerActions, children }: Ap
             tabIndex={-1}
             className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 print-full-width focus:outline-none"
           >
-            <div className="max-w-[1280px] mx-auto space-y-5">{children}</div>
+            <div className="max-w-[1280px] mx-auto space-y-5 print:space-y-3">{children}</div>
           </main>
         </div>
       </div>
