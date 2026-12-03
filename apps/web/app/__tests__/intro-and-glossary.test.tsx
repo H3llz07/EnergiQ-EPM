@@ -148,6 +148,11 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
     expect(dialog).not.toHaveClass("epm-iris-mask");
     expect(dialog.style.maskImage).toBe("");
     expect(within(dialog).getByText(/Grupo EPM · Red AMI Activa/i)).toBeInTheDocument();
+    const brandHeading = within(dialog).getByText(
+      (_, node) => node?.tagName === "P" && node?.textContent === "EnergiQ",
+    );
+    expect(brandHeading).toHaveClass("leading-[1.16]");
+    expect(brandHeading.parentElement).not.toHaveClass("overflow-hidden");
     expect(within(dialog).getByText(/Del Medidor a la Acción · 100% Local/i)).toBeInTheDocument();
     const svg = dialog.querySelector("svg[viewBox='0 0 600 336']");
     expect(svg).not.toBeNull();

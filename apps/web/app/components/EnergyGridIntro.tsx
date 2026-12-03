@@ -287,12 +287,12 @@ export function EnergyGridIntro({ replayTick }: EnergyGridIntroProps) {
             >
               Grupo EPM · Red AMI Activa
             </m.div>
-            <div className="overflow-hidden py-0.5">
+            <div>
               <m.p
-                initial={{ clipPath: "inset(0 100% 0 0)", opacity: 0.35 }}
-                animate={{ clipPath: "inset(0 0% 0 0)", opacity: 1 }}
+                initial={{ clipPath: "inset(-15% 100% -20% 0)", opacity: 0.35 }}
+                animate={{ clipPath: "inset(-15% 0% -20% 0)", opacity: 1 }}
                 transition={{ duration: 0.75, delay: 0.55, ease: EASE_EXECUTIVE }}
-                className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white"
+                className="pb-1 text-4xl sm:text-6xl lg:text-7xl font-extrabold leading-[1.16] tracking-tight text-white"
               >
                 Energi<span className="text-[#00E87B]">Q</span>
               </m.p>
