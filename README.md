@@ -8,6 +8,7 @@ Plataforma analítica reproducible y aplicación web para convertir telemetría 
 
 | Recurso | Enlace verificable | Descripción |
 | :--- | :--- | :--- |
+| **Video Pitch (3 minutos)** | [https://youtu.be/vI7FTlnk6cM](https://youtu.be/vI7FTlnk6cM) | Presentación oficial *«EnergiQ — Del Medidor AMI a la Acción»* (pública en YouTube). |
 | **Aplicación Web (SPA · Modo EPM y Modo Hogar)** | [https://energiq-epm.vercel.app/](https://energiq-epm.vercel.app/) | Interfaz desplegada en Vercel sobre los 22 hogares anonimizados (`H01–H22`), con simulador El Niño, Estudio de Campaña App EPM y fichas imprimibles PDF. |
 | **API REST y Swagger UI (OpenAPI)** | [https://energiq-api.onrender.com/docs](https://energiq-api.onrender.com/docs) | Documentación interactiva FastAPI para probar endpoints de portafolio, diagnósticos, simulación y exportables CSV. |
 | **Estado del Servicio y Auditoría JSON** | [`/health`](https://energiq-api.onrender.com/health) · [`/api/diagnostics/data-status`](https://energiq-api.onrender.com/api/diagnostics/data-status) | Verificación en tiempo real de `artifacts_ready: true`, `dataset_mode: "epm_real"` y métricas auditadas. |

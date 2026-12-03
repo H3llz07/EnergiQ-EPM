@@ -63,6 +63,7 @@ LIVE_WEB_URL = "https://energiq-epm.vercel.app/"
 LIVE_API_BASE_URL = "https://energiq-api.onrender.com"
 LIVE_API_DOCS_URL = "https://energiq-api.onrender.com/docs"
 REPO_URL = "https://github.com/H3llz07/EnergiQ-EPM"
+YOUTUBE_PITCH_URL = "https://youtu.be/vI7FTlnk6cM"
 
 FONT_WEIGHTS: tuple[int, ...] = (400, 500, 600, 700, 800)
 
@@ -1218,7 +1219,9 @@ def build_doc1_html(ctx: SubmissionContext) -> str:
         <div style="font-size:11px;color:#ECFDF5;font-weight:600;">Privacidad Sec. 13 · Motor local + derivados en vivo</div>
       </div>
     </div>
-    <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:#DCFCE7;">
+    <div style="margin-top:12px;display:flex;gap:12px;flex-wrap:wrap;font-size:10px;color:#DCFCE7;">
+      <span><strong style="color:#64DC00;">Pitch 3 min:</strong> <a href="{YOUTUBE_PITCH_URL}" style="color:#FFFFFF;text-decoration:none;">youtu.be/vI7FTlnk6cM</a></span>
+      <span>·</span>
       <span><strong style="color:#64DC00;">Web en vivo:</strong> <a href="{LIVE_WEB_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-epm.vercel.app</a></span>
       <span>·</span>
       <span><strong style="color:#64DC00;">API Swagger:</strong> <a href="{LIVE_API_DOCS_URL}" style="color:#FFFFFF;text-decoration:none;">energiq-api.onrender.com/docs</a></span>
@@ -2172,6 +2175,7 @@ def build_doc4_html(ctx: SubmissionContext) -> str:
 <table class="tbl">
   <thead><tr><th style="width:28%;">Recurso en Vivo</th><th style="width:44%;">URL Verificable</th><th style="width:28%;">Qué Verificar</th></tr></thead>
   <tbody>
+    <tr><td><strong>Video Pitch (3 min)</strong></td><td><a href="{YOUTUBE_PITCH_URL}"><code>{YOUTUBE_PITCH_URL}</code></a></td><td>Recorrido ejecutivo y técnico público en YouTube</td></tr>
     <tr><td><strong>Aplicación Web (SPA)</strong></td><td><a href="{LIVE_WEB_URL}"><code>{LIVE_WEB_URL}</code></a></td><td>Modo EPM, Estudio de Campaña App, Simulador El Niño y Modo Hogar (<code>/hogar/H16</code>)</td></tr>
     <tr><td><strong>API Swagger UI</strong></td><td><a href="{LIVE_API_DOCS_URL}"><code>{LIVE_API_DOCS_URL}</code></a></td><td>Endpoints REST, simulaciones y descargas CSV en vivo</td></tr>
     <tr><td><strong>Salud y Estado JSON</strong></td><td><a href="{LIVE_API_BASE_URL}/api/diagnostics/data-status"><code>/health</code> · <code>/api/diagnostics/data-status</code></a></td><td><code>artifacts_ready: true</code>, <code>dataset_mode: "epm_real"</code>, <code>22</code> hogares</td></tr>
@@ -2375,7 +2379,7 @@ def build_platform_description(ctx: SubmissionContext) -> str:
         "ESCALABILIDAD Y VERIFICACIÓN EN VIVO\n"
         "Incluye Piloto M&V (IPMVP Opción C / RCT+DiD, 110–432 hogares), ruta Fase 2 Copiloto SLM on-premise, "
         "motor Polars, FastAPI, React 19, Docker Compose y notebook reproducible de 9 fases.\n"
-        f"Web en vivo: {LIVE_WEB_URL} | API Swagger: {LIVE_API_DOCS_URL}\n\n"
+        f"Web en vivo: {LIVE_WEB_URL} | API Swagger: {LIVE_API_DOCS_URL} | Pitch: {YOUTUBE_PITCH_URL}\n\n"
         f"Autores: {AUTHORS_DISPLAY} — {INSTITUTION_DISPLAY}."
     )
     if len(text) > 3000:
@@ -2445,6 +2449,7 @@ def package_deliverables_zip(
         f"Autores: {AUTHORS_DISPLAY} — {INSTITUTION_DISPLAY}\n"
         f"Fecha de corte de artefactos: {SUBMISSION_DATE}\n\n"
         "ENLACES VERIFICABLES EN VIVO (EVALUACIÓN JURADOS):\n"
+        f"- Video Pitch (3 min, YouTube): {YOUTUBE_PITCH_URL}\n"
         f"- Aplicación Web (Vercel SPA): {LIVE_WEB_URL}\n"
         f"- API REST & Swagger UI (Render): {LIVE_API_DOCS_URL}\n"
         f"- Repositorio GitHub: {REPO_URL}\n\n"
