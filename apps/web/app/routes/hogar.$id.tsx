@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Download, Printer, Scale } from "lucide-react";
 import { isRouteErrorResponse, Link, useNavigate } from "react-router";
 import { AppShell } from "~/components/AppShell";
+import { BrandLogo } from "~/components/BrandLogo";
+import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { HouseholdCombobox } from "~/components/HouseholdCombobox";
 import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
+import type { GlossarySectionId } from "~/lib/glossary";
 import { EndUsesTwoLayersCard } from "~/components/household/EndUsesTwoLayersCard";
 import { EpmAdvisoryCard } from "~/components/household/EpmAdvisoryCard";
 import { HourlyCurveChart } from "~/components/household/HourlyCurveChart";
@@ -282,6 +285,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
           />
 
           <div className="flex flex-wrap items-center gap-2">
+            <SectionGlossaryTrigger sectionId="hogar_resumen" />
             <button
               type="button"
               onClick={() => exportHouseholdPdf(household.household_id)}
@@ -305,9 +309,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
       <div className="print-only border-b border-border-epm pb-2.5 mb-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-epm-deep">
-              EnergiQ — Del Medidor a la Acción (EPM)
-            </p>
+            <BrandLogo size="sm" className="mb-1" />
             <h1 className="text-xl font-bold text-ink">
               Ficha Energética del Hogar {household.household_id}
             </h1>
@@ -339,9 +341,12 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
             <div className="flex items-start gap-2.5 min-w-0">
               <Scale className="size-4 text-epm-deep shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
-                <h2 id="creg-goal-heading" className="text-sm sm:text-base font-bold text-ink">
-                  Meta CREG 101 120 (2026) — Seguimiento individual de meta y banda
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 id="creg-goal-heading" className="text-sm sm:text-base font-bold text-ink">
+                    Meta CREG 101 120 (2026) — Seguimiento individual de meta y banda
+                  </h2>
+                  <ConceptHintButton conceptId="creg_101_120" sectionId="hogar_resumen" />
+                </div>
                 <p className="text-xs text-ink-muted mt-0.5">
                   Comparación de consumo reciente frente a la meta diaria del hogar. Exento de
                   recargo si opera en modalidad PREPAGO (CREG 101 120/126/142).
@@ -392,6 +397,17 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         ariaLabel="Secciones de la ficha del hogar"
         activeTabId={activeTab}
         onChange={setActiveTab}
+        headerRight={
+          <SectionGlossaryTrigger
+            sectionId={
+              (activeTab === "usos"
+                ? "hogar_usos"
+                : activeTab === "alivio"
+                  ? "hogar_alivio"
+                  : "hogar_curva") satisfies GlossarySectionId
+            }
+          />
+        }
         tabs={
           [
             {

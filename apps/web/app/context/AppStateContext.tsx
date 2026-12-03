@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { ConceptGlossaryProvider } from "~/components/ConceptGlossary";
 import { apiClient, type DataStatusResponse, type DatasetMode } from "~/lib/api/client";
 
 interface AppStateContextValue {
@@ -107,7 +108,11 @@ export function AppStateProvider({
     ],
   );
 
-  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+  return (
+    <AppStateContext.Provider value={value}>
+      <ConceptGlossaryProvider>{children}</ConceptGlossaryProvider>
+    </AppStateContext.Provider>
+  );
 }
 
 export function useAppState(): AppStateContextValue {

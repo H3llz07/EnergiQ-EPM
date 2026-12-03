@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { AppShell } from "~/components/AppShell";
+import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { RiskBadge } from "~/components/RiskBadge";
 import { getSegmentVisual } from "~/config/segments";
 import { useAppState } from "~/context/AppStateContext";
@@ -86,6 +87,7 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
+            <SectionGlossaryTrigger sectionId="epm_overview" />
             <Link
               to="/epm/el-nino"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-border-epm bg-surface text-xs font-semibold text-ink hover:bg-subtle transition-colors"
@@ -180,9 +182,12 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
         <section className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-ink">
-                Distribución del Índice de Comportamiento Energético (ICE 0–100)
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-ink">
+                  Distribución del Índice de Comportamiento Energético (ICE 0–100)
+                </h2>
+                <ConceptHintButton conceptId="ice" sectionId="epm_overview" />
+              </div>
               <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
                 Haz clic en cualquier barra o rango inferior para filtrar esos hogares en Cartera
                 Prioritaria.
@@ -290,9 +295,12 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
         <aside className="lg:col-span-4 rounded-2xl border border-risk-high-border bg-risk-high-bg/70 p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <h2 className="text-base font-bold text-ink">
-                Riesgo Tarifario (indicador separado)
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-base font-bold text-ink">
+                  Riesgo Tarifario (indicador separado)
+                </h2>
+                <ConceptHintButton conceptId="tariff_risk" sectionId="epm_overview" align="end" />
+              </div>
               <p className="text-xs text-ink-muted leading-relaxed">
                 No se mezcla ni penaliza el puntaje ICE. Identifica hogares que requieren
                 acompañamiento preventivo ante variaciones tarifarias.
@@ -326,7 +334,10 @@ export default function EpmOverviewRoute({ loaderData }: Route.ComponentProps) {
             </ul>
 
             <div className="mt-3 pt-3 border-t border-border-epm flex items-center justify-between gap-2 text-xs tabular-nums">
-              <span className="font-medium text-ink-muted">CREG 101 120 (recargo)</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink-muted">
+                <span>CREG 101 120 (recargo)</span>
+                <ConceptHintButton conceptId="creg_101_120" sectionId="epm_overview" align="end" />
+              </span>
               <span className="inline-flex items-center rounded-full border border-risk-medium-border bg-risk-medium-bg px-2.5 py-0.5 font-semibold text-risk-medium">
                 {formatInt(summary.creg_surcharge_risk_households ?? 0)}{" "}
                 {(summary.creg_surcharge_risk_households ?? 0) === 1

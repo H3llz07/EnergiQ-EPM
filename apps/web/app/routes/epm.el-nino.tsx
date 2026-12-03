@@ -15,6 +15,7 @@ import {
   YAxis,
 } from "recharts";
 import { AppShell } from "~/components/AppShell";
+import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { useAppState } from "~/context/AppStateContext";
 import { useAnimatedNumber } from "~/hooks/useAnimatedNumber";
 import {
@@ -292,14 +293,17 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
           )}
         </div>
 
-        <p className="text-xs text-ink-muted tabular-nums">
-          Escala proyectada: muestra AMI{" "}
-          <strong className="text-ink">
-            n = {sampleHouseholds !== null ? formatInt(sampleHouseholds) : "—"}
-          </strong>{" "}
-          → cohorte residencial{" "}
-          <strong className="text-ink">{formatInt(cohortHouseholds)} hogares EPM</strong>
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-xs text-ink-muted tabular-nums">
+            Escala proyectada: muestra AMI{" "}
+            <strong className="text-ink">
+              n = {sampleHouseholds !== null ? formatInt(sampleHouseholds) : "—"}
+            </strong>{" "}
+            → cohorte residencial{" "}
+            <strong className="text-ink">{formatInt(cohortHouseholds)} hogares EPM</strong>
+          </p>
+          <SectionGlossaryTrigger sectionId="epm_el_nino" />
+        </div>
       </section>
 
       {error && (
@@ -313,7 +317,10 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-ink-muted">MW evitados en punta</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-xs font-medium text-ink-muted">MW evitados en punta</p>
+            <ConceptHintButton conceptId="ci_90_bootstrap" sectionId="epm_el_nino" />
+          </div>
           <p className="mt-1.5 text-3xl font-bold text-epm-primary tabular-nums">
             {formatDec1(animatedCohortMw)}{" "}
             <span className="text-base font-semibold">MW</span>
@@ -357,9 +364,12 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         <div className="rounded-2xl border border-risk-medium-border bg-risk-medium-bg/65 p-4 sm:p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-risk-medium">
-                Riesgo recargo CREG 101 120 (&gt;110%)
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs font-semibold text-risk-medium">
+                  Riesgo recargo CREG 101 120 (&gt;110%)
+                </p>
+                <ConceptHintButton conceptId="creg_101_120" sectionId="epm_el_nino" align="end" />
+              </div>
               <Scale className="size-4 text-risk-medium shrink-0" aria-hidden="true" />
             </div>
             <p className="mt-1.5 text-2xl sm:text-[1.7rem] font-bold text-ink tabular-nums">
@@ -544,9 +554,12 @@ export default function EpmElNinoRoute({ loaderData }: Route.ComponentProps) {
         <section className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 shadow-[var(--shadow-card)] flex flex-col justify-between">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-ink">
-                Curva agregada horaria: demanda base vs. flexibilidad (MW)
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-ink">
+                  Curva agregada horaria: demanda base vs. flexibilidad (MW)
+                </h2>
+                <ConceptHintButton conceptId="rebound_65_35" sectionId="epm_el_nino" />
+              </div>
               <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
                 Impacto potencial simulado en ventana punta {peakWindowText} sobre cohorte de{" "}
                 {formatInt(cohortHouseholds)} hogares (35% ahorro neto y 65% carga desplazada a

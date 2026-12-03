@@ -1,4 +1,5 @@
 import { m } from "motion/react";
+import { ConceptHintButton } from "~/components/ConceptGlossary";
 import { getSegmentVisual } from "~/config/segments";
 import type { HouseholdDetailResponse } from "~/lib/api/client";
 import { getIceColor, getPeakWindowMeta } from "~/lib/chart-helpers";
@@ -55,6 +56,7 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
             <h2 className="text-base sm:text-lg font-bold text-ink">
               Índice de Comportamiento Energético (ICE)
             </h2>
+            <ConceptHintButton conceptId="ice" sectionId="hogar_resumen" />
             <span
               className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
               style={{ backgroundColor: segmentMeta.badgeBg, color: segmentMeta.badgeText }}
@@ -62,8 +64,9 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
               {household.segment_label}
             </span>
             {household.peer_group && (
-              <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
-                Grupo par: {household.peer_group}
+              <span className="inline-flex items-center gap-1 rounded-full border border-border-epm bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                <span>Grupo par: {household.peer_group}</span>
+                <ConceptHintButton conceptId="peer_group" sectionId="hogar_resumen" />
               </span>
             )}
           </div>
