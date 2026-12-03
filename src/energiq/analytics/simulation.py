@@ -23,6 +23,28 @@ MODEL_HIGH_RISK_PROB = HIGH_RISK_THRESHOLD_PROB
 BOOTSTRAP_REPLICATES = 400
 BOOTSTRAP_SEED = 42
 
+# Public physical/regulatory conversion factors (XM / EPM / CAC & UPME Res. 000085 de 2026)
+NARE_GUATAPE_USEFUL_GWH = 4096.0
+NARE_GUATAPE_USEFUL_MM3 = 1070.21
+NARE_GUATAPE_GWH_PER_MM3 = NARE_GUATAPE_USEFUL_GWH / NARE_GUATAPE_USEFUL_MM3
+OLYMPIC_POOL_M3 = 2500.0
+UPME_EFFICIENCY_TCO2_PER_MWH = 0.607
+UPME_SIN_AVG_TCO2_PER_MWH = 0.21742
+
+
+def compute_hydro_thermal_equivalency(cohort_saved_gwh: float) -> dict[str, float]:
+    """Translate cohort GWh saved into Nare-Guatapé water preserved and UPME CO2 avoided."""
+    safe_gwh = max(0.0, float(cohort_saved_gwh))
+    water_m3 = round((safe_gwh / NARE_GUATAPE_GWH_PER_MM3) * 1_000_000.0, 0)
+    pools = round(water_m3 / OLYMPIC_POOL_M3, 1)
+    mwh = safe_gwh * 1000.0
+    return {
+        "hydro_water_preserved_m3": water_m3,
+        "hydro_olympic_pools_equiv": pools,
+        "co2_avoided_tons_marginal": round(mwh * UPME_EFFICIENCY_TCO2_PER_MWH, 1),
+        "co2_avoided_tons_sin_avg": round(mwh * UPME_SIN_AVG_TCO2_PER_MWH, 1),
+    }
+
 
 def _build_model_feature_matrix(
     df: pl.DataFrame,
@@ -630,7 +652,16 @@ def simulate_el_nino(
             "CREG 101 120 de 2026: meta = mediana diaria 12m; recargo >110% (+30% subsidiados / "
             "+50% no subsidiados) con exención regulatoria explícita para medidores PREPAGO."
         ),
+        (
+            "Equivalencia hídrica cadena Nare–Guatapé (XM / EPM / CAC): 4.096 GWh / 1.070,21 Mm³ "
+            "= 3,83 GWh/Mm³ (piscina olímpica = 2.500 m³); cifra sistémica orientativa."
+        ),
+        (
+            "Despacho térmico evitado (Resolución UPME 000085 de 2026): 0,607 tCO₂eq/MWh "
+            "(margen combinado eficiencia) y 0,21742 tCO₂eq/MWh (factor promedio SIN El Niño 2024)."
+        ),
     ]
+    hydro_thermal = compute_hydro_thermal_equivalency(cohort_saved_gwh)
 
     return {
         "preset": preset,
@@ -651,6 +682,7 @@ def simulate_el_nino(
         "cohort_creg_surcharge_households": cohort_creg_surcharge_households,
         "creg_surcharge_cop_avoided": creg_surcharge_cop_avoided,
         "equivalent_peak_homes": equivalent_peak_homes,
+        **hydro_thermal,
         "segment_contributions": segment_contributions,
         "peak_hours": list(config.peak_hours),
         "hourly_curve": hourly_curve,
@@ -690,6 +722,10 @@ def build_el_nino_scenarios_rows(
             "cohorte_clientes_riesgo_recargo_creg",
             "cohorte_recargo_creg_evitado_cop",
             "hogares_equivalentes_punta",
+            "agua_preservada_m3_guatape",
+            "piscinas_olimpicas_equiv",
+            "co2_evitado_ton_margen_upme",
+            "co2_evitado_ton_sin_prom",
         ]
     ]
     for key, preset in config.presets.items():
@@ -733,6 +769,10 @@ def build_el_nino_scenarios_rows(
                 sim["cohort_creg_surcharge_households"],
                 sim["creg_surcharge_cop_avoided"],
                 sim["equivalent_peak_homes"],
+                sim["hydro_water_preserved_m3"],
+                sim["hydro_olympic_pools_equiv"],
+                sim["co2_avoided_tons_marginal"],
+                sim["co2_avoided_tons_sin_avg"],
             ]
         )
     return rows

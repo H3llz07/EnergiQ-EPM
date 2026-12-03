@@ -27,34 +27,26 @@ import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
 import { exportHouseholdPdf } from "~/lib/print";
 import type { Route } from "./+types/hogar.$id";
 
-const CREG_BAND_META: Record<
-  string,
-  { badgeText: string; badgeClass: string; boxClass: string }
-> = {
+const CREG_BAND_META: Record<string, { badgeText: string; badgeClass: string }> = {
   baja_ocupacion: {
     badgeText: "Banda <20% · Baja ocupación / posible corte",
     badgeClass: "bg-canvas text-ink-muted border-border-epm",
-    boxClass: "border-border-epm bg-canvas/60",
   },
   credito_lt_90: {
     badgeText: "Banda <90% · Zona de incentivo",
     badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",
-    boxClass: "border-[#CBE5D6] bg-epm-tint/40",
   },
   incentivo_lt_90: {
     badgeText: "Banda <90% · Zona de incentivo",
     badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",
-    boxClass: "border-[#CBE5D6] bg-epm-tint/40",
   },
   neutral_90_110: {
     badgeText: "Banda 90–110% · Dentro de meta",
     badgeClass: "bg-canvas text-ink border-border-epm",
-    boxClass: "border-border-epm bg-surface",
   },
   recargo_gt_110: {
     badgeText: "Banda >110% · Riesgo de recargo",
     badgeClass: "bg-risk-medium-bg text-risk-medium border-risk-medium-border",
-    boxClass: "border-risk-medium-border bg-risk-medium-bg/55",
   },
 };
 
@@ -164,6 +156,14 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
     );
   };
 
+  const selectZeroCostOnly = () => {
+    setSelectedOfferIds(
+      household.recommendations
+        .filter((rec) => rec.estimated_cost_cop === 0)
+        .map((rec) => rec.offer_id),
+    );
+  };
+
   return (
     <div className="grid lg:grid-cols-12 gap-5 print:gap-2 items-stretch">
       <ReliefPlanSimulator
@@ -171,6 +171,7 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
         selectedOfferIds={selectedOfferIds}
         simResult={simResult}
         onToggleOffer={toggleOffer}
+        onSelectZeroCostOnly={selectZeroCostOnly}
       />
       <div className="lg:col-span-5 flex flex-col gap-5 print:gap-2">
         <LocalExplainerPanel
@@ -340,7 +341,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         <section
           id="meta-creg-101-120"
           aria-labelledby="creg-goal-heading"
-          className={`rounded-2xl border p-4 sm:p-5 print:p-3.5 shadow-[var(--shadow-card)] space-y-3 print:space-y-2 print-break-avoid ${cregMeta.boxClass}`}
+          className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 print:p-3.5 shadow-[var(--shadow-card)] space-y-3 print:space-y-2 print-break-avoid"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -366,25 +367,25 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
           </div>
 
           <dl className="grid sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 gap-3 print:gap-2 text-xs tabular-nums">
-            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+            <div className="rounded-xl border border-border-epm bg-canvas px-3.5 py-2.5">
               <dt className="text-ink-muted">Meta diaria 12m</dt>
               <dd className="mt-0.5 text-sm font-bold text-ink">
                 {formatDec2(creg.meta_daily_kwh)} kWh/día
               </dd>
             </div>
-            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+            <div className="rounded-xl border border-border-epm bg-canvas px-3.5 py-2.5">
               <dt className="text-ink-muted">Consumo diario reciente</dt>
               <dd className="mt-0.5 text-sm font-bold text-ink">
                 {formatDec2(creg.recent_daily_kwh)} kWh/día ({formatDec1(creg.ratio_pct)}%)
               </dd>
             </div>
-            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+            <div className="rounded-xl border border-border-epm bg-canvas px-3.5 py-2.5">
               <dt className="text-ink-muted">Excedente mensual sobre meta</dt>
               <dd className="mt-0.5 text-sm font-bold text-ink">
                 {formatDec1(creg.excess_kwh_month)} kWh/mes
               </dd>
             </div>
-            <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
+            <div className="rounded-xl border border-border-epm bg-canvas px-3.5 py-2.5">
               <dt className="text-ink-muted">Recargo estimado CREG / mes</dt>
               <dd
                 className={`mt-0.5 text-sm font-bold ${

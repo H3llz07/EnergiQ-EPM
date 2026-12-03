@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  BellRing,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
@@ -12,11 +13,13 @@ import {
 } from "lucide-react";
 import { Link, useNavigation, useSearchParams } from "react-router";
 import { AppShell } from "~/components/AppShell";
+import { CampaignStudioModal } from "~/components/CampaignStudioModal";
 import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { RiskBadge } from "~/components/RiskBadge";
 import { getSegmentVisual, SEGMENT_ORDER, SEGMENT_VISUALS } from "~/config/segments";
 import {
   apiClient,
+  type CampaignQueryParams,
   type HouseholdListResponse,
   type HouseholdsQueryParams,
   type RiskLevel,
@@ -92,6 +95,14 @@ function icePresetFromBounds(minIce?: number, maxIce?: number): string {
   return "custom";
 }
 
+type CregBandParam = NonNullable<HouseholdsQueryParams["creg_band"]>;
+
+function parseCregBand(raw: string | null): CregBandParam | "" {
+  return raw === "credito_lt_90" || raw === "neutral_90_110" || raw === "recargo_gt_110"
+    ? raw
+    : "";
+}
+
 export async function clientLoader({
   request,
 }: Route.ClientLoaderArgs): Promise<HouseholdListResponse> {
@@ -101,6 +112,8 @@ export async function clientLoader({
   const riskLevel = parseRiskLevel(sp.get("risk_level") ?? sp.get("riesgo"));
   const minIce = parseOptionalNumber(sp.get("min_ice"));
   const maxIce = parseOptionalNumber(sp.get("max_ice"));
+  const zeroCostOnly = sp.get("zero_cost_only") === "true";
+  const cregBand = parseCregBand(sp.get("creg_band"));
   const sortBy = parseSortBy(sp.get("sort_by"));
   const sortDir: SortDir = sp.get("sort_dir") === "desc" ? "desc" : "asc";
   const page = parsePage(sp.get("page"));
@@ -111,6 +124,8 @@ export async function clientLoader({
       risk_level: riskLevel || undefined,
       min_ice: minIce,
       max_ice: maxIce,
+      zero_cost_only: zeroCostOnly || undefined,
+      creg_band: cregBand || undefined,
       search: search || undefined,
       sort_by: sortBy,
       sort_dir: sortDir,
@@ -150,11 +165,27 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
   const riskLevel = parseRiskLevel(searchParams.get("risk_level") ?? searchParams.get("riesgo"));
   const minIce = parseOptionalNumber(searchParams.get("min_ice"));
   const maxIce = parseOptionalNumber(searchParams.get("max_ice"));
+  const zeroCostOnly = searchParams.get("zero_cost_only") === "true";
+  const cregBand = parseCregBand(searchParams.get("creg_band"));
   const sortBy = parseSortBy(searchParams.get("sort_by"));
   const sortDir: SortDir = searchParams.get("sort_dir") === "desc" ? "desc" : "asc";
   const page = parsePage(searchParams.get("page"));
 
   const [searchInput, setSearchInput] = useState(search);
+  const [campaignOpen, setCampaignOpen] = useState(false);
+
+  const campaignFilters = useMemo<CampaignQueryParams>(
+    () => ({
+      segment: segment || undefined,
+      risk_level: riskLevel || undefined,
+      min_ice: minIce,
+      max_ice: maxIce,
+      search: search || undefined,
+      zero_cost_only: zeroCostOnly || undefined,
+      creg_band: cregBand || undefined,
+    }),
+    [segment, riskLevel, minIce, maxIce, search, zeroCostOnly, cregBand],
+  );
 
   useEffect(() => {
     setSearchInput(search);
@@ -215,7 +246,9 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
     segment !== "" ||
     riskLevel !== "" ||
     minIce !== undefined ||
-    maxIce !== undefined;
+    maxIce !== undefined ||
+    zeroCostOnly ||
+    cregBand !== "";
 
   const clearFilters = () => {
     setSearchInput("");
@@ -280,8 +313,27 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
         onClear: () => updateParams({ risk_level: undefined }),
       });
     }
+    if (zeroCostOnly) {
+      chips.push({
+        key: "zero_cost",
+        label: "Solo inversión $0",
+        onClear: () => updateParams({ zero_cost_only: undefined }),
+      });
+    }
+    if (cregBand !== "") {
+      const cregLabels: Record<CregBandParam, string> = {
+        recargo_gt_110: "CREG >110%",
+        neutral_90_110: "CREG 90–110%",
+        credito_lt_90: "CREG <90%",
+      };
+      chips.push({
+        key: "creg_band",
+        label: cregLabels[cregBand],
+        onClear: () => updateParams({ creg_band: undefined }),
+      });
+    }
     return chips;
-  }, [search, segment, minIce, maxIce, riskLevel, updateParams]);
+  }, [search, segment, minIce, maxIce, riskLevel, zeroCostOnly, cregBand, updateParams]);
 
   const renderSortIcon = (col: SortColumn) => {
     if (sortBy !== col) {
@@ -298,15 +350,64 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
     <AppShell
       title="Cartera Prioritaria de Hogares"
       subtitle="Priorización operativa por desempeño ICE y acompañamiento preventivo por Riesgo Tarifario separado"
+      headerActions={
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-ink-muted">
+            Prioriza acciones de inversión <strong className="text-ink">$0</strong> y programa
+            notificaciones personalizadas antes de la hora pico de cada hogar.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCampaignOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full bg-epm-primary px-4 py-2 text-xs font-semibold text-white hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.96]"
+          >
+            <BellRing className="size-3.5" aria-hidden="true" />
+            <span>Estudio de Campaña App EPM</span>
+          </button>
+        </div>
+      }
     >
       <section
         aria-label="Filtros de cartera"
         className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-4 shadow-[var(--shadow-card)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-epm/80 pb-3">
-          <p className="text-xs font-semibold text-ink-muted">
-            Filtros de priorización y búsqueda de hogares
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold text-ink-muted">
+              Filtros de priorización y búsqueda de hogares
+            </p>
+            <button
+              type="button"
+              aria-pressed={zeroCostOnly}
+              onClick={() =>
+                updateParams({ zero_cost_only: zeroCostOnly ? undefined : "true" })
+              }
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                zeroCostOnly
+                  ? "border-epm-deep bg-epm-deep text-white"
+                  : "border-[#CBE5D6] bg-epm-tint/60 text-epm-deep hover:bg-epm-tint"
+              }`}
+            >
+              <span>Solo inversión $0 (Quick Wins)</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={cregBand === "recargo_gt_110"}
+              onClick={() =>
+                updateParams({
+                  creg_band: cregBand === "recargo_gt_110" ? undefined : "recargo_gt_110",
+                })
+              }
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                cregBand === "recargo_gt_110"
+                  ? "border-risk-medium bg-risk-medium text-white"
+                  : "border-risk-medium-border bg-risk-medium-bg/60 text-risk-medium hover:bg-risk-medium-bg"
+              }`}
+            >
+              <span>Recargo CREG &gt;110%</span>
+            </button>
+            <ConceptHintButton conceptId="payback_zero_cost" sectionId="epm_clientes" />
+          </div>
           <SectionGlossaryTrigger sectionId="epm_clientes" />
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-6 2xl:grid-cols-12 gap-3 items-end">
@@ -621,8 +722,11 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                       >
                         <td className="py-2.5 ps-4 pe-2.5 whitespace-nowrap">
                           <div className="font-bold text-ink tabular-nums">{h.household_id}</div>
-                          <div className="text-[11px] text-ink-muted">
+                          <div className="text-[11px] text-ink-muted tabular-nums">
                             {h.coverage_status === "sufficient" ? "AMI suficiente" : "Insuficiente"}
+                            {h.personal_peak_hour !== null && h.personal_peak_hour !== undefined
+                              ? ` · Pico ${String(h.personal_peak_hour).padStart(2, "0")}:00`
+                              : ""}
                           </div>
                         </td>
 
@@ -675,6 +779,21 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                           <div className="text-xs text-ink-muted">
                             {formatInt(h.potential_saving_kwh)} kWh/mes
                           </div>
+                          {((h.zero_cost_offers_count ?? 0) > 0 ||
+                            h.top_offer_payback_months !== undefined) && (
+                            <div className="mt-0.5">
+                              {(h.zero_cost_offers_count ?? 0) > 0 ? (
+                                <span className="inline-flex items-center rounded-full border border-[#CBE5D6] bg-epm-tint/60 px-2 py-0.5 text-[10px] font-semibold text-epm-deep">
+                                  Inversión $0 · Inmediato
+                                </span>
+                              ) : h.top_offer_payback_months !== null &&
+                                h.top_offer_payback_months !== undefined ? (
+                                <span className="inline-flex items-center rounded-full border border-border-epm bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                                  Payback ≈ {h.top_offer_payback_months} meses
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-2.5 ps-2.5 pe-4 text-end whitespace-nowrap">
@@ -723,6 +842,12 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
           </>
         )}
       </section>
+
+      <CampaignStudioModal
+        open={campaignOpen}
+        onClose={() => setCampaignOpen(false)}
+        filters={campaignFilters}
+      />
     </AppShell>
   );
 }

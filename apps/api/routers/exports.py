@@ -6,12 +6,18 @@ from collections.abc import Iterator
 from typing import Any
 
 import polars as pl
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from apps.api.config import settings
 from apps.api.deps import get_config, get_store
+from apps.api.routers.portfolio import (
+    CregBandFilter,
+    compute_filtered_campaign_payload,
+)
+from apps.api.schemas import RiskLevel
 from apps.api.store import ArtifactStore
+from energiq.analytics.campaigns import build_campaign_csv_text
 from energiq.analytics.recommendations import build_portfolio_csv_text
 from energiq.analytics.simulation import build_el_nino_scenarios_rows
 from energiq.config import EnergiQConfig
@@ -133,4 +139,35 @@ def export_portfolio_csv(store: ArtifactStore = Depends(get_store)) -> Streaming
         _stream_utf8_bom_text(csv_text),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{OUTPUT_FILES["portfolio"]}"'},
+    )
+
+
+@router.get("/api/exports/campaign.csv", responses=_CSV_RESPONSE_SPEC)
+def export_campaign_csv(
+    segment: str | None = Query(default=None),
+    min_ice: float | None = Query(default=None, ge=0, le=100),
+    max_ice: float | None = Query(default=None, ge=0, le=100),
+    risk_level: RiskLevel | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=120),
+    zero_cost_only: bool = Query(default=False),
+    creg_band: CregBandFilter | None = Query(default=None),
+    store: ArtifactStore = Depends(get_store),
+    cfg: EnergiQConfig = Depends(get_config),
+) -> StreamingResponse:
+    _, payload = compute_filtered_campaign_payload(
+        store,
+        cfg,
+        segment=segment,
+        min_ice=min_ice,
+        max_ice=max_ice,
+        risk_level=risk_level,
+        search=search,
+        zero_cost_only=zero_cost_only,
+        creg_band=creg_band,
+    )
+    csv_text = build_campaign_csv_text(payload["items"])  # type: ignore[arg-type]
+    return StreamingResponse(
+        _stream_utf8_bom_text(csv_text),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="campana_notificaciones_app.csv"'},
     )

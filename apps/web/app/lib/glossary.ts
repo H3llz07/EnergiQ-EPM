@@ -5,6 +5,7 @@ export type GlossarySectionId =
   | "auditoria_modelos"
   | "auditoria_correlaciones"
   | "auditoria_supuestos"
+  | "auditoria_escalabilidad"
   | "hogar_resumen"
   | "hogar_curva"
   | "hogar_usos"
@@ -45,7 +46,11 @@ export type GlossaryConceptId =
   | "overlap_damping"
   | "kw_kwh_mw"
   | "local_explainer"
-  | "dataset_mode_privacy";
+  | "dataset_mode_privacy"
+  | "hydro_thermal_equiv"
+  | "payback_zero_cost"
+  | "mv_pilot_ipmvp"
+  | "phase2_local_agent";
 
 export interface GlossaryConcept {
   id: GlossaryConceptId;
@@ -84,6 +89,10 @@ export const GLOSSARY_SECTIONS: Record<
   auditoria_supuestos: {
     title: "Auditoría · Supuestos y Referencias",
     routeLabel: "Auditoría · Supuestos",
+  },
+  auditoria_escalabilidad: {
+    title: "Auditoría · Escalabilidad y Fase 2",
+    routeLabel: "Auditoría · Escalabilidad",
   },
   hogar_resumen: {
     title: "Ficha del Hogar · ICE, Pago y CREG",
@@ -476,7 +485,7 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
       "Redacta el diagnóstico del hogar en lenguaje claro usando reglas deterministas sobre sus métricas, sin enviar datos a la nube.",
     rule:
       "Cumple la política de privacidad de datos EPM: cero llamadas externas y cero modelos generativos remotos sobre información real de clientes.",
-    sections: ["auditoria_supuestos", "hogar_alivio"],
+    sections: ["auditoria_supuestos", "auditoria_escalabilidad", "hogar_alivio"],
   },
   {
     id: "dataset_mode_privacy",
@@ -487,7 +496,51 @@ export const GLOSSARY_CONCEPTS: GlossaryConcept[] = [
       "Distingue si la plataforma opera con datos sintéticos de demostración o con el dataset real de EPM en entorno local aislado.",
     rule:
       "Los despliegues en nube sirven únicamente synthetic_demo; epm_real se procesa exclusivamente en local sin transmisión externa.",
-    sections: ["auditoria_supuestos"],
+    sections: ["auditoria_supuestos", "auditoria_escalabilidad"],
+  },
+  {
+    id: "hydro_thermal_equiv",
+    term: "Equivalencia hídrica (Nare–Guatapé) y CO₂ evitado",
+    shortLabel: "Hidrología y CO₂",
+    metricBadge: "3,83 GWh/Mm³ · UPME 2026",
+    summary:
+      "Traduce los GWh ahorrados ante El Niño a metros cúbicos de agua útil preservada en la cadena Nare–Guatapé y toneladas de CO₂eq térmicas evitadas.",
+    rule:
+      "Usa capacidad útil Nare–Guatapé (4.096 GWh / 1.070,21 Mm³ = 3,83 GWh/Mm³, XM/EPM/CAC) y factores UPME Res. 000085/2026 (0,607 margen eficiencia; 0,21742 promedio SIN).",
+    sections: ["epm_el_nino"],
+  },
+  {
+    id: "payback_zero_cost",
+    term: "Inversión $0 (Quick Wins) y Payback",
+    shortLabel: "Payback e Inversión $0",
+    metricBadge: "Meses de retorno",
+    summary:
+      "Separa acciones sin inversión inicial ($0: Prepago, Solar Comunitaria VPP, Escudo Tarifario) de soluciones con inversión financiable y calcula sus meses de retorno.",
+    rule:
+      "Payback = ceil(costo_referencia / ahorro_COP_mes); priorizar acciones $0 protege primero a los hogares con mayor riesgo tarifario o CREG >110%.",
+    sections: ["epm_clientes", "hogar_alivio"],
+  },
+  {
+    id: "mv_pilot_ipmvp",
+    term: "Piloto causal M&V (IPMVP Opción C / DiD)",
+    shortLabel: "Piloto M&V IPMVP",
+    metricBadge: "110–432 hogares",
+    summary:
+      "Protocolo experimental en campo (tratamiento vs. control con Diferencias en Diferencias y ajuste climático CDD/HDD) para medir ahorro observado real.",
+    rule:
+      "Dimensionado con el coeficiente de variación real de punta (CV = 0,17), potencia 80%, α = 0,05 y +15% atrición en horizonte de 3 a 6 meses.",
+    sections: ["auditoria_escalabilidad"],
+  },
+  {
+    id: "phase2_local_agent",
+    term: "Fase 2: Copiloto IA On-Premise sobre OpenAPI",
+    shortLabel: "Agente IA On-Premise",
+    metricBadge: "0 bytes a la nube",
+    summary:
+      "Evolución arquitectónica hacia un modelo de lenguaje compacto ejecutado en infraestructura EPM que invoca exclusivamente herramientas deterministas vía OpenAPI.",
+    rule:
+      "Garantiza cero alucinaciones numéricas (las cifras siempre salen de src/energiq/) y cumplimiento estricto de la Sec. 13 sobre datos reales.",
+    sections: ["auditoria_escalabilidad"],
   },
 ];
 

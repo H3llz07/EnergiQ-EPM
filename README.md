@@ -92,9 +92,11 @@ Para ver comandos detallados y pruebas rápidas con `curl`, consulta [QUICKGUIDE
 | Bandas orientativas de usos finales residenciales (Capa 2 NILM) | **UPME / MinEnergía** — *PAI-PROURE 2022–2030 y Balance de Energía Útil (BEU)* (`upme.gov.co`) | 2022–2024 | 2026-12-02 |
 | Cohorte de escalamiento (`250.000` hogares ≈ `8,5 %` de base EPM) y `PREPAGO` | **EPM** — *Informe de Gestión 2024–2025* + *CREG 101 001 de 2022* (`epm.com.co`) | 2022–2025 | 2026-12-02 |
 | Rangos de respuesta a la demanda y reparto `65 %` traslado / `35 %` conservación neta | **The Brattle Group & LBNL** — *Evaluaciones de Demand Response residencial y TOU* (`brattle.com`) | 2024–2025 | 2026-12-02 |
+| Equivalencia hídrica Cadena Nare–Guatapé (`3,83 GWh/Mm³`) | **XM / EPM / CAC** — *Especificación técnica y reservas útiles Peñol–Guatapé* (`xm.com.co`) | 2024–2026 | 2026-12-02 |
+| Factores de emisión del SIN (`0,607` margen / `0,21742` promedio SIN) | **UPME / XM** — *Resolución UPME 000085 de 2026* (`upme.gov.co`) | 2026 | 2026-12-02 |
 
 ---
 
 ## 6. Documentación Técnica
 
-- [01 — PRD](docs/01-PRD.md) · [02 — Arquitectura](docs/02-ARCHITECTURE.md) · [03 — Metodología Analítica](docs/03-ANALYTICAL-METHODOLOGY.md) · [04 — Sistema de Diseño](docs/04-DESIGN-SYSTEM.md) · [05 — Flujo de Equipo](docs/05-TEAM-WORKFLOW.md) · [06 — Guion Demo 3 min](docs/06-DEMO-SCRIPT-3MIN.md) · [07 — Resumen Resultados EPM (H01–H22)](docs/07-RESUMEN-RESULTADOS-EPM.md) · [ADRs](docs/adr/)
+- [01 — PRD](docs/01-PRD.md) · [02 — Arquitectura](docs/02-ARCHITECTURE.md) · [03 — Metodología Analítica](docs/03-ANALYTICAL-METHODOLOGY.md) · [04 — Sistema de Diseño](docs/04-DESIGN-SYSTEM.md) · [05 — Flujo de Equipo](docs/05-TEAM-WORKFLOW.md) · [06 — Guion Demo 3 min](docs/06-DEMO-SCRIPT-3MIN.md) · [07 — Resumen Resultados EPM (H01–H22)](docs/07-RESUMEN-RESULTADOS-EPM.md) · [08 — Propuesta Fase 2: Agente IA Local](docs/08-FASE2-AGENTE-IA-LOCAL.md) · [ADRs](docs/adr/)

@@ -186,7 +186,7 @@ describe("Entry Animation (Proposal C) & Per-Section Concept Dictionary", () => 
 
   it("glossary.ts provides >= 3 two-level concepts per section and honors EnergiQ invariants", () => {
     const sectionIds = Object.keys(GLOSSARY_SECTIONS) as GlossarySectionId[];
-    expect(sectionIds).toHaveLength(10);
+    expect(sectionIds).toHaveLength(11);
 
     for (const sectionId of sectionIds) {
       const items = getConceptsForSection(sectionId);

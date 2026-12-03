@@ -7,8 +7,11 @@ import polars as pl
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from apps.api.config import settings
-from apps.api.deps import get_store
+from apps.api.deps import get_config, get_store
 from apps.api.schemas import (
+    CampaignNotificationItem,
+    CampaignSendHourBin,
+    CampaignStudioResponse,
     DatasetMode,
     HouseholdListResponse,
     HouseholdSummaryItem,
@@ -20,6 +23,11 @@ from apps.api.schemas import (
     SegmentSummary,
 )
 from apps.api.store import ArtifactStore
+from energiq.analytics.campaigns import (
+    build_app_campaign_payload,
+    build_household_financial_index,
+)
+from energiq.config import EnergiQConfig
 from energiq.contracts import ARTIFACT_FILES
 
 router = APIRouter(tags=["portfolio"])
@@ -35,6 +43,7 @@ SortColumn = Literal[
     "household_id",
 ]
 SortDir = Literal["asc", "desc"]
+CregBandFilter = Literal["credito_lt_90", "neutral_90_110", "recargo_gt_110"]
 RISK_LEVELS: tuple[RiskLevel, ...] = ("bajo", "medio", "alto")
 
 
@@ -42,6 +51,70 @@ def _load_portfolio_artifacts(store: ArtifactStore) -> tuple[pl.DataFrame, Datas
     dataset_mode = store.assert_dataset_mode_allowed(settings.DATASET_MODE)
     households = store.load_households_ice()
     return households, dataset_mode
+
+
+def load_optional_recommendations(store: ArtifactStore) -> pl.DataFrame:
+    """Load recommendations parquet if present, returning an empty frame otherwise."""
+    try:
+        return store.load_recommendations()
+    except FileNotFoundError:
+        return pl.DataFrame()
+
+
+def filter_households_df(
+    df: pl.DataFrame,
+    fin_index: dict[str, dict[str, object]],
+    *,
+    segment: str | None = None,
+    min_ice: float | None = None,
+    max_ice: float | None = None,
+    risk_level: RiskLevel | None = None,
+    search: str | None = None,
+    zero_cost_only: bool = False,
+    creg_band: CregBandFilter | None = None,
+) -> pl.DataFrame:
+    """Apply shared portfolio/campaign filters across households and recommendations."""
+    filtered = df
+    if segment:
+        filtered = filtered.filter(pl.col("segment") == segment)
+    if min_ice is not None:
+        filtered = filtered.filter(
+            pl.col("ice_score").is_not_null() & (pl.col("ice_score") >= min_ice)
+        )
+    if max_ice is not None:
+        filtered = filtered.filter(
+            pl.col("ice_score").is_not_null() & (pl.col("ice_score") <= max_ice)
+        )
+    if risk_level:
+        filtered = filtered.filter(pl.col("tariff_risk_level") == risk_level)
+    if creg_band:
+        if "creg_band" in filtered.columns:
+            filtered = filtered.filter(pl.col("creg_band").cast(pl.String) == creg_band)
+        else:
+            filtered = filtered.head(0)
+    if search and search.strip():
+        needle = search.strip().lower()
+        id_match = (
+            pl.col("household_id")
+            .cast(pl.String)
+            .str.to_lowercase()
+            .str.contains(needle, literal=True)
+        )
+        label_match = (
+            pl.col("segment_label")
+            .cast(pl.String)
+            .str.to_lowercase()
+            .str.contains(needle, literal=True)
+        )
+        filtered = filtered.filter(id_match | label_match)
+    if zero_cost_only:
+        zero_ids = [
+            hid
+            for hid, meta in fin_index.items()
+            if int(meta.get("zero_cost_offers_count") or 0) > 0
+        ]
+        filtered = filtered.filter(pl.col("household_id").cast(pl.String).is_in(zero_ids))
+    return filtered
 
 
 def _build_ice_histogram(df: pl.DataFrame) -> list[IceHistogramBin]:
@@ -224,6 +297,8 @@ def list_households(
     max_ice: float | None = Query(default=None, ge=0, le=100),
     risk_level: RiskLevel | None = Query(default=None),
     search: str | None = Query(default=None, max_length=120),
+    zero_cost_only: bool = Query(default=False),
+    creg_band: CregBandFilter | None = Query(default=None),
     sort_by: SortColumn = Query(default="ice_score"),
     sort_dir: SortDir = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -237,35 +312,20 @@ def list_households(
         )
 
     df, dataset_mode = _load_portfolio_artifacts(store)
+    recs_df = load_optional_recommendations(store)
+    fin_index = build_household_financial_index(recs_df)
 
-    filtered = df
-    if segment:
-        filtered = filtered.filter(pl.col("segment") == segment)
-    if min_ice is not None:
-        filtered = filtered.filter(
-            pl.col("ice_score").is_not_null() & (pl.col("ice_score") >= min_ice)
-        )
-    if max_ice is not None:
-        filtered = filtered.filter(
-            pl.col("ice_score").is_not_null() & (pl.col("ice_score") <= max_ice)
-        )
-    if risk_level:
-        filtered = filtered.filter(pl.col("tariff_risk_level") == risk_level)
-    if search and search.strip():
-        needle = search.strip().lower()
-        id_match = (
-            pl.col("household_id")
-            .cast(pl.String)
-            .str.to_lowercase()
-            .str.contains(needle, literal=True)
-        )
-        label_match = (
-            pl.col("segment_label")
-            .cast(pl.String)
-            .str.to_lowercase()
-            .str.contains(needle, literal=True)
-        )
-        filtered = filtered.filter(id_match | label_match)
+    filtered = filter_households_df(
+        df,
+        fin_index,
+        segment=segment,
+        min_ice=min_ice,
+        max_ice=max_ice,
+        risk_level=risk_level,
+        search=search,
+        zero_cost_only=zero_cost_only,
+        creg_band=creg_band,
+    )
 
     descending = sort_dir == "desc"
     sorted_df = filtered.sort(
@@ -278,36 +338,56 @@ def list_households(
     offset = (page - 1) * page_size
     page_df = sorted_df.slice(offset, page_size)
 
-    items = [
-        HouseholdSummaryItem(
-            household_id=str(r.get("household_id") or ""),
-            segment=str(r.get("segment") or "sin_cobertura"),
-            segment_label=str(r.get("segment_label") or "Sin segmento"),
-            ice_score=round(float(r["ice_score"]), 2) if r.get("ice_score") is not None else None,
-            tariff_risk_score=round(
-                float(r["tariff_risk_score"] if r.get("tariff_risk_score") is not None else 0.0),
-                2,
-            ),
-            tariff_risk_level=r.get("tariff_risk_level") or "bajo",
-            monthly_kwh=round(
-                float(r["monthly_kwh"] if r.get("monthly_kwh") is not None else 0.0), 2
-            ),
-            potential_saving_kwh=round(
-                float(
-                    r["potential_saving_kwh"] if r.get("potential_saving_kwh") is not None else 0.0
+    items = []
+    for r in page_df.iter_rows(named=True):
+        hid = str(r.get("household_id") or "")
+        fin = fin_index.get(hid, {})
+        peak_raw = r.get("personal_peak_hour")
+        items.append(
+            HouseholdSummaryItem(
+                household_id=hid,
+                segment=str(r.get("segment") or "sin_cobertura"),
+                segment_label=str(r.get("segment_label") or "Sin segmento"),
+                ice_score=round(float(r["ice_score"]), 2)
+                if r.get("ice_score") is not None
+                else None,
+                tariff_risk_score=round(
+                    float(
+                        r["tariff_risk_score"] if r.get("tariff_risk_score") is not None else 0.0
+                    ),
+                    2,
                 ),
-                2,
-            ),
-            potential_saving_cop=round(
-                float(
-                    r["potential_saving_cop"] if r.get("potential_saving_cop") is not None else 0.0
+                tariff_risk_level=r.get("tariff_risk_level") or "bajo",
+                monthly_kwh=round(
+                    float(r["monthly_kwh"] if r.get("monthly_kwh") is not None else 0.0), 2
                 ),
-                2,
-            ),
-            coverage_status=str(r.get("coverage_status") or "insufficient"),
+                potential_saving_kwh=round(
+                    float(
+                        r["potential_saving_kwh"]
+                        if r.get("potential_saving_kwh") is not None
+                        else 0.0
+                    ),
+                    2,
+                ),
+                potential_saving_cop=round(
+                    float(
+                        r["potential_saving_cop"]
+                        if r.get("potential_saving_cop") is not None
+                        else 0.0
+                    ),
+                    2,
+                ),
+                coverage_status=str(r.get("coverage_status") or "insufficient"),
+                personal_peak_hour=int(peak_raw) if peak_raw is not None else None,
+                creg_band=str(r["creg_band"]) if r.get("creg_band") else None,
+                top_offer_id=fin.get("top_offer_id"),
+                top_offer_title=fin.get("top_offer_title"),
+                top_offer_cost_cop=fin.get("top_offer_cost_cop"),
+                top_offer_payback_months=fin.get("top_offer_payback_months"),
+                zero_cost_offers_count=int(fin.get("zero_cost_offers_count") or 0),
+                zero_cost_saving_cop_month=float(fin.get("zero_cost_saving_cop_month") or 0.0),
+            )
         )
-        for r in page_df.iter_rows(named=True)
-    ]
 
     return HouseholdListResponse(
         dataset_mode=dataset_mode,
@@ -315,4 +395,84 @@ def list_households(
         page=page,
         page_size=page_size,
         items=items,
+    )
+
+
+def compute_filtered_campaign_payload(
+    store: ArtifactStore,
+    cfg: EnergiQConfig,
+    *,
+    segment: str | None = None,
+    min_ice: float | None = None,
+    max_ice: float | None = None,
+    risk_level: RiskLevel | None = None,
+    search: str | None = None,
+    zero_cost_only: bool = False,
+    creg_band: CregBandFilter | None = None,
+) -> tuple[DatasetMode, dict[str, object]]:
+    """Validate bounds, filter cohort, and build App EPM campaign payload."""
+    if min_ice is not None and max_ice is not None and min_ice > max_ice:
+        raise HTTPException(
+            status_code=422,
+            detail="El parámetro min_ice no puede ser mayor que max_ice.",
+        )
+
+    df, dataset_mode = _load_portfolio_artifacts(store)
+    recs_df = load_optional_recommendations(store)
+    fin_index = build_household_financial_index(recs_df)
+    filtered = filter_households_df(
+        df,
+        fin_index,
+        segment=segment,
+        min_ice=min_ice,
+        max_ice=max_ice,
+        risk_level=risk_level,
+        search=search,
+        zero_cost_only=zero_cost_only,
+        creg_band=creg_band,
+    )
+    payload = build_app_campaign_payload(
+        filtered,
+        recs_df,
+        peak_hours=cfg.el_nino.peak_hours,
+        zero_cost_only=zero_cost_only,
+    )
+    return dataset_mode, payload
+
+
+@router.get("/api/portfolio/campaign", response_model=CampaignStudioResponse)
+def get_portfolio_campaign(
+    segment: str | None = Query(default=None),
+    min_ice: float | None = Query(default=None, ge=0, le=100),
+    max_ice: float | None = Query(default=None, ge=0, le=100),
+    risk_level: RiskLevel | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=120),
+    zero_cost_only: bool = Query(default=False),
+    creg_band: CregBandFilter | None = Query(default=None),
+    store: ArtifactStore = Depends(get_store),
+    cfg: EnergiQConfig = Depends(get_config),
+) -> CampaignStudioResponse:
+    dataset_mode, payload = compute_filtered_campaign_payload(
+        store,
+        cfg,
+        segment=segment,
+        min_ice=min_ice,
+        max_ice=max_ice,
+        risk_level=risk_level,
+        search=search,
+        zero_cost_only=zero_cost_only,
+        creg_band=creg_band,
+    )
+    return CampaignStudioResponse(
+        dataset_mode=dataset_mode,
+        total_households=payload["total_households"],  # type: ignore[arg-type]
+        zero_cost_households=payload["zero_cost_households"],  # type: ignore[arg-type]
+        creg_surcharge_households=payload["creg_surcharge_households"],  # type: ignore[arg-type]
+        total_expected_saving_kwh_month=payload["total_expected_saving_kwh_month"],  # type: ignore[arg-type]
+        total_expected_saving_cop_month=payload["total_expected_saving_cop_month"],  # type: ignore[arg-type]
+        send_hour_distribution=[
+            CampaignSendHourBin(**row)
+            for row in payload["send_hour_distribution"]  # type: ignore[attr-defined]
+        ],
+        items=[CampaignNotificationItem(**row) for row in payload["items"]],  # type: ignore[attr-defined]
     )

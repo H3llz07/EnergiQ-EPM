@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  BellRing,
   Check,
   CheckCircle2,
   Copy,
@@ -15,6 +16,7 @@ import type {
   HouseholdDetailResponse,
   HouseholdSimulationResponse,
 } from "~/lib/api/client";
+import { buildAppPushPreview } from "~/lib/appNotification";
 import { formatCop, formatDec1, formatDec2 } from "~/lib/format";
 import { SPRING_SHEET } from "~/lib/motion";
 
@@ -46,6 +48,7 @@ export function EpmAdvisoryCard({
 }: EpmAdvisoryCardProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pushCopied, setPushCopied] = useState(false);
   const [channel, setChannel] = useState<string>("llamada");
   const [timeSlot, setTimeSlot] = useState<string>(TIME_SLOTS[0]);
   const [contactNote, setContactNote] = useState("");
@@ -64,6 +67,20 @@ export function EpmAdvisoryCard({
     () => household.recommendations.filter((rec) => selectedOfferIds.includes(rec.offer_id)),
     [household.recommendations, selectedOfferIds],
   );
+
+  const pushPreview = useMemo(
+    () => buildAppPushPreview(household, selectedOffers, simResult),
+    [household, selectedOffers, simResult],
+  );
+
+  const handleCopyPush = async () => {
+    try {
+      await navigator.clipboard?.writeText(`${pushPreview.title}\n${pushPreview.body}`);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+    setPushCopied(true);
+  };
 
   const summaryText = useMemo(() => {
     const actionsList =
@@ -212,6 +229,45 @@ export function EpmAdvisoryCard({
         <p className="text-[11px] text-ink-muted text-center">
           Gestión 100% local (sin envíos automáticos a APIs externas).
         </p>
+
+        <div
+          aria-label="Vista previa de notificación App EPM"
+          className="no-print rounded-xl border border-border-epm bg-surface p-3.5 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-epm-deep">
+              <BellRing className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Vista previa: Notificación App EPM (local)</span>
+            </span>
+            <span className="rounded-full bg-epm-tint border border-[#CBE5D6] px-2 py-0.5 text-[10px] font-semibold text-epm-deep">
+              {pushPreview.categoryLabel}
+            </span>
+          </div>
+          <div className="space-y-1 text-xs">
+            <p className="font-bold text-ink">{pushPreview.title}</p>
+            <p className="text-ink-muted leading-relaxed">{pushPreview.body}</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border-epm/80 text-[11px]">
+            <span className="text-ink-muted tabular-nums">{pushPreview.sendWindowLabel}</span>
+            <button
+              type="button"
+              onClick={handleCopyPush}
+              className="inline-flex items-center gap-1 rounded-full border border-border-epm bg-canvas px-2.5 py-1 font-semibold text-ink hover:border-epm-primary hover:text-epm-primary transition-colors"
+            >
+              {pushCopied ? (
+                <>
+                  <Check className="size-3 text-epm-primary" aria-hidden="true" />
+                  <span>Notificación copiada</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="size-3" aria-hidden="true" />
+                  <span>Copiar notificación</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </section>
 
       <AnimatePresence>
