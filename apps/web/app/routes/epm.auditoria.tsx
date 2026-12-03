@@ -25,7 +25,9 @@ import {
   YAxis,
 } from "recharts";
 import { AppShell } from "~/components/AppShell";
+import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { SectionTabs, type SectionTabItem } from "~/components/SectionTabs";
+import type { GlossarySectionId } from "~/lib/glossary";
 import { getSegmentVisual } from "~/config/segments";
 import { apiClient, type DataStatusResponse } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE } from "~/lib/chart-helpers";
@@ -272,6 +274,17 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
         ariaLabel="Secciones de auditoría metodológica"
         activeTabId={activeTab}
         onChange={setActiveTab}
+        headerRight={
+          <SectionGlossaryTrigger
+            sectionId={
+              (activeTab === "correlaciones"
+                ? "auditoria_correlaciones"
+                : activeTab === "supuestos"
+                  ? "auditoria_supuestos"
+                  : "auditoria_modelos") satisfies GlossarySectionId
+            }
+          />
+        }
         tabs={
           [
             {
@@ -287,6 +300,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                           <h2 className="text-base sm:text-lg font-bold text-ink">
                             Modelo supervisado de salud de pago
                           </h2>
+                          <ConceptHintButton conceptId="roc_pr_brier" sectionId="auditoria_modelos" />
                         </div>
                         <p className="text-xs text-ink-muted mt-1">
                           {paymentModel
@@ -513,6 +527,7 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                           <h2 className="text-base font-bold text-ink">
                             Sensibilidad de pesos del ICE (Spearman &rho;)
                           </h2>
+                          <ConceptHintButton conceptId="spearman_rho" sectionId="auditoria_modelos" />
                         </div>
                         <p className="text-xs text-ink-muted mt-1">
                           Estabilidad del ranking ICE frente a pesos iguales y entropía/varianza.
@@ -589,9 +604,16 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                   <section className="lg:col-span-5 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 shadow-[var(--shadow-card)] flex flex-col justify-between">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-ink">
-                          Cohesión de segmentación (Silhouette)
-                        </h2>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-base font-bold text-ink">
+                            Cohesión de segmentación (Silhouette)
+                          </h2>
+                          <ConceptHintButton
+                            conceptId="silhouette_k"
+                            sectionId="auditoria_modelos"
+                            align="end"
+                          />
+                        </div>
                         <p className="text-xs text-ink-muted mt-0.5">
                           Clústeres K-Means balanceado 50/50 sobre bloques e indicadores.
                         </p>
@@ -848,6 +870,14 @@ export default function EpmAuditoriaRoute({ loaderData }: Route.ComponentProps) 
                           <h2 className="text-base font-bold text-ink">
                             Correlaciones estadísticas y lectura ejecutiva (Spearman &rho;)
                           </h2>
+                          <ConceptHintButton
+                            conceptId="spearman_rho"
+                            sectionId="auditoria_correlaciones"
+                          />
+                          <ConceptHintButton
+                            conceptId="q_value_bh_fdr"
+                            sectionId="auditoria_correlaciones"
+                          />
                         </div>
                         <p className="text-xs text-ink-muted mt-1">
                           Evaluación no paramétrica sobre hogares suficientes para validar invarianza

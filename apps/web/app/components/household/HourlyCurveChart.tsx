@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { ConceptHintButton } from "~/components/ConceptGlossary";
 import { AlertCircle } from "lucide-react";
 import {
   Area,
@@ -245,9 +246,12 @@ export function HourlyCurveChart({ household }: HourlyCurveChartProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5 print:mb-3">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-bold text-ink">
-            Curva horaria 24h del hogar vs. promedio de su segmento
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-ink">
+              Curva horaria 24h del hogar vs. promedio de su segmento
+            </h2>
+            <ConceptHintButton conceptId="z_mad_anomaly" sectionId="hogar_curva" />
+          </div>
           <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
             Comparativa de potencia promedio horaria (kW) con espectro completo 24h, ventana punta
             del SIN y franjas donde el medidor AMI detectó anomalías recurrentes (≥ 3%, MAD).

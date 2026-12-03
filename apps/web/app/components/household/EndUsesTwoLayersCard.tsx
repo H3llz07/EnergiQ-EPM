@@ -1,6 +1,7 @@
 import { ArrowRight, Info, Layers } from "lucide-react";
 import { m } from "motion/react";
 import { Cell, Pie, PieChart, Tooltip } from "recharts";
+import { ConceptHintButton } from "~/components/ConceptGlossary";
 import type { EndUsesTwoLayers, RecommendationItem } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE } from "~/lib/chart-helpers";
 import { formatCop, formatDec1, formatInt } from "~/lib/format";
@@ -84,10 +85,13 @@ export function EndUsesTwoLayersCard({
     >
       <div className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 print:p-4 space-y-4 print:space-y-3 flex flex-col justify-between shadow-[var(--shadow-card)]">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-epm-tint text-epm-deep border border-[#CBE5D6] px-2.5 py-0.5 text-xs font-semibold">
-            <Layers className="size-3.5" aria-hidden="true" />
-            Capa 1 — Medido en medidor AMI ({layer1Total}%)
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-epm-tint text-epm-deep border border-[#CBE5D6] px-2.5 py-0.5 text-xs font-semibold">
+              <Layers className="size-3.5" aria-hidden="true" />
+              Capa 1 — Medido en medidor AMI ({layer1Total}%)
+            </span>
+            <ConceptHintButton conceptId="layer1_ami" sectionId="hogar_usos" />
+          </div>
           <h2 className="text-base font-bold text-ink mt-2">
             Desagregación directa de energía medida
           </h2>
@@ -174,10 +178,13 @@ export function EndUsesTwoLayersCard({
       <div className="lg:col-span-6 rounded-2xl border border-dashed border-[#B7C7BF] bg-canvas p-5 print:p-4 space-y-4 print:space-y-3 flex flex-col justify-between">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface text-ink-muted border border-border-epm px-2.5 py-0.5 text-xs font-semibold">
-              <Info className="size-3.5 text-epm-mid" aria-hidden="true" />
-              Capa 2 — Estimación orientativa sin submedición
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface text-ink-muted border border-border-epm px-2.5 py-0.5 text-xs font-semibold">
+                <Info className="size-3.5 text-epm-mid" aria-hidden="true" />
+                Capa 2 — Estimación orientativa sin submedición
+              </span>
+              <ConceptHintButton conceptId="layer2_nilm" sectionId="hogar_usos" align="end" />
+            </div>
             <span className="inline-flex items-center rounded-full bg-epm-tint text-epm-deep border border-[#CBE5D6] px-2.5 py-0.5 text-xs font-semibold tabular-nums">
               Coherencia con curva: {formatInt(Math.round((endUses.coherence_score ?? 0) * 100))}%
             </span>

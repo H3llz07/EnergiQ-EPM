@@ -1,5 +1,6 @@
 import { Check, Sun } from "lucide-react";
 import { m } from "motion/react";
+import { ConceptHintButton } from "~/components/ConceptGlossary";
 import { useAnimatedNumber } from "~/hooks/useAnimatedNumber";
 import type {
   HouseholdDetailResponse,
@@ -39,9 +40,13 @@ export function ReliefPlanSimulator({
       className="lg:col-span-7 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-3 space-y-5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
     >
       <div>
-        <h2 className="text-base sm:text-lg font-bold text-ink">
-          Tu plan de alivio mensual (hasta 3 acciones priorizadas)
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base sm:text-lg font-bold text-ink">
+            Tu plan de alivio mensual (hasta 3 acciones priorizadas)
+          </h2>
+          <ConceptHintButton conceptId="vpp_portfolio" sectionId="hogar_alivio" />
+          <ConceptHintButton conceptId="overlap_damping" sectionId="hogar_alivio" />
+        </div>
         <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
           Activa o desactiva acciones según las señales de tu hogar para simular tu nueva factura y
           aporte ante El Niño.

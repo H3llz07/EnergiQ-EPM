@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigation, useSearchParams } from "react-router";
 import { AppShell } from "~/components/AppShell";
+import { ConceptHintButton, SectionGlossaryTrigger } from "~/components/ConceptGlossary";
 import { RiskBadge } from "~/components/RiskBadge";
 import { getSegmentVisual, SEGMENT_ORDER, SEGMENT_VISUALS } from "~/config/segments";
 import {
@@ -302,6 +303,12 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
         aria-label="Filtros de cartera"
         className="rounded-2xl border border-border-epm bg-surface p-4 sm:p-5 space-y-4 shadow-[var(--shadow-card)]"
       >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-epm/80 pb-3">
+          <p className="text-xs font-semibold text-ink-muted">
+            Filtros de priorización y búsqueda de hogares
+          </p>
+          <SectionGlossaryTrigger sectionId="epm_clientes" />
+        </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-6 2xl:grid-cols-12 gap-3 items-end">
           <div className="lg:col-span-3 2xl:col-span-3 space-y-1">
             <label htmlFor="client-search" className="block text-xs font-semibold text-ink-muted">
@@ -519,15 +526,18 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                       }
                       className="text-start"
                     >
-                      <button
-                        type="button"
-                        aria-description="Ordenable"
-                        onClick={() => toggleColumnSort("ice_score", "asc")}
-                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
-                      >
-                        <span>ICE (0–100)</span>
-                        {renderSortIcon("ice_score")}
-                      </button>
+                      <div className="inline-flex items-center gap-1 px-2.5">
+                        <button
+                          type="button"
+                          aria-description="Ordenable"
+                          onClick={() => toggleColumnSort("ice_score", "asc")}
+                          className="min-h-6 py-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
+                        >
+                          <span>ICE (0–100)</span>
+                          {renderSortIcon("ice_score")}
+                        </button>
+                        <ConceptHintButton conceptId="ice" sectionId="epm_clientes" />
+                      </div>
                     </th>
                     <th
                       scope="col"
@@ -540,15 +550,18 @@ export default function EpmClientesRoute({ loaderData }: Route.ComponentProps) {
                       }
                       className="text-start"
                     >
-                      <button
-                        type="button"
-                        aria-description="Ordenable"
-                        onClick={() => toggleColumnSort("tariff_risk_score", "desc")}
-                        className="w-full min-h-6 py-2.5 px-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
-                      >
-                        <span>Riesgo Tarifario</span>
-                        {renderSortIcon("tariff_risk_score")}
-                      </button>
+                      <div className="inline-flex items-center gap-1 px-2.5">
+                        <button
+                          type="button"
+                          aria-description="Ordenable"
+                          onClick={() => toggleColumnSort("tariff_risk_score", "desc")}
+                          className="min-h-6 py-2.5 inline-flex items-center gap-1.5 text-start font-semibold text-ink-muted hover:text-ink transition-colors"
+                        >
+                          <span>Riesgo Tarifario</span>
+                          {renderSortIcon("tariff_risk_score")}
+                        </button>
+                        <ConceptHintButton conceptId="tariff_risk" sectionId="epm_clientes" />
+                      </div>
                     </th>
                     <th
                       scope="col"

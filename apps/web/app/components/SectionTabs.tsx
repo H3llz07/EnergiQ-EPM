@@ -15,13 +15,20 @@ interface SectionTabsProps {
   tabs: SectionTabItem[];
   activeTabId: string;
   onChange: (tabId: string) => void;
+  headerRight?: ReactNode;
 }
 
 /**
  * Accessible horizontal single-row tabbed workspace.
  * Uses hidden="until-found" on inactive panels so Ctrl+F, tests, and @media print stay intact.
  */
-export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionTabsProps) {
+export function SectionTabs({
+  ariaLabel,
+  tabs,
+  activeTabId,
+  onChange,
+  headerRight,
+}: SectionTabsProps) {
   const baseId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -77,7 +84,7 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
 
   return (
     <div className="space-y-4">
-      <div className="no-print border-b border-border-epm bg-surface rounded-2xl px-2 pt-1.5 shadow-[var(--shadow-card)]">
+      <div className="no-print border-b border-border-epm bg-surface rounded-2xl px-2 pt-1.5 shadow-[var(--shadow-card)] flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
           aria-label={ariaLabel}
@@ -129,6 +136,7 @@ export function SectionTabs({ ariaLabel, tabs, activeTabId, onChange }: SectionT
             );
           })}
         </div>
+        {headerRight && <div className="shrink-0 pb-1.5 pr-1">{headerRight}</div>}
       </div>
 
       {/* Panels: no border/padding directly on the hidden="until-found" container */}
