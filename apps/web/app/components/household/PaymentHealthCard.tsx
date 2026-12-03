@@ -14,7 +14,7 @@ export function PaymentHealthCard({ tariffRisk }: PaymentHealthCardProps) {
   return (
     <aside
       aria-label="Indicador separado de Salud de Pago y Riesgo Tarifario"
-      className={`lg:col-span-4 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-4 ${
+      className={`lg:col-span-4 rounded-2xl border p-5 sm:p-6 print:p-4 flex flex-col justify-between gap-4 print:gap-2.5 ${
         tariffRisk.level === "alto"
           ? "border-risk-high-border bg-risk-high-bg/75"
           : tariffRisk.level === "medio"
@@ -49,7 +49,7 @@ export function PaymentHealthCard({ tariffRisk }: PaymentHealthCardProps) {
           </span>
         </div>
 
-        <dl className="rounded-xl bg-surface border border-border-epm p-3.5 space-y-2.5 text-xs tabular-nums">
+        <dl className="rounded-xl bg-surface border border-border-epm p-3.5 print:p-2.5 space-y-2.5 print:space-y-1.5 text-xs tabular-nums">
           <div className="flex items-center justify-between gap-2">
             <dt className="text-ink-muted">Factura mensual actual</dt>
             <dd className="font-bold text-ink">{formatCop(tariffRisk.current_bill_cop)}</dd>

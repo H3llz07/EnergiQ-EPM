@@ -1,6 +1,6 @@
 import { ArrowRight, Info, Layers } from "lucide-react";
 import { m } from "motion/react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { Cell, Pie, PieChart, Tooltip } from "recharts";
 import type { EndUsesTwoLayers, RecommendationItem } from "~/lib/api/client";
 import { CHART_TOOLTIP_STYLE } from "~/lib/chart-helpers";
 import { formatCop, formatDec1, formatInt } from "~/lib/format";
@@ -78,8 +78,11 @@ export function EndUsesTwoLayersCard({
       : [{ key: "empty", name: "Sin medición", value: 100, kwh: 0, cop: 0, color: "#DCE4E0" }];
 
   return (
-    <section id="usos-finales" className="grid lg:grid-cols-12 gap-5 items-stretch print-break-avoid">
-      <div className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 space-y-4 flex flex-col justify-between shadow-[var(--shadow-card)]">
+    <section
+      id="usos-finales"
+      className="grid lg:grid-cols-12 gap-5 print:gap-3 items-stretch print-break-avoid"
+    >
+      <div className="lg:col-span-6 rounded-2xl border border-border-epm bg-surface p-5 print:p-4 space-y-4 print:space-y-3 flex flex-col justify-between shadow-[var(--shadow-card)]">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-epm-tint text-epm-deep border border-[#CBE5D6] px-2.5 py-0.5 text-xs font-semibold">
             <Layers className="size-3.5" aria-hidden="true" />
@@ -94,44 +97,42 @@ export function EndUsesTwoLayersCard({
         </div>
 
         <div
-          className="h-[210px] w-full relative"
+          className="relative mx-auto h-[210px] w-[210px] print:h-[196px] print:w-[196px]"
           role="img"
           aria-label={`Distribución AMI 100%: base ${layer1.carga_base_pct}%, diurno ${layer1.bloque_diurno_pct}%, punta ${layer1.pico_nocturno_pct}%, reactiva/picos ${layer1.componente_reactiva_o_picos_pct}%`}
         >
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={chartSlices}
-                dataKey="value"
-                nameKey="name"
-                cx="50%"
-                cy="50%"
-                innerRadius={58}
-                outerRadius={84}
-                paddingAngle={chartSlices.length > 1 ? 2 : 0}
-                stroke="none"
-                isAnimationActive={shouldAnimateCharts()}
-              >
-                {chartSlices.map((slice) => (
-                  <Cell key={slice.key} fill={slice.color} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={CHART_TOOLTIP_STYLE}
-                formatter={(value, _name, item) => {
-                  const payload = item?.payload as
-                    | { name?: string; kwh?: number; cop?: number }
-                    | undefined;
-                  const pctText = `${formatDec1(Number(value))}%`;
-                  const detail =
-                    payload && (payload.kwh ?? 0) > 0
-                      ? `${pctText} · ${formatDec1(payload.kwh ?? 0)} kWh · ${formatCop(payload.cop ?? 0)}/mes`
-                      : pctText;
-                  return [detail, payload?.name ?? "Bloque AMI"];
-                }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
+          <PieChart width={210} height={210} className="max-w-full h-auto">
+            <Pie
+              data={chartSlices}
+              dataKey="value"
+              nameKey="name"
+              cx="50%"
+              cy="50%"
+              innerRadius={58}
+              outerRadius={84}
+              paddingAngle={chartSlices.length > 1 ? 2 : 0}
+              stroke="none"
+              isAnimationActive={shouldAnimateCharts()}
+            >
+              {chartSlices.map((slice) => (
+                <Cell key={slice.key} fill={slice.color} />
+              ))}
+            </Pie>
+            <Tooltip
+              contentStyle={CHART_TOOLTIP_STYLE}
+              formatter={(value, _name, item) => {
+                const payload = item?.payload as
+                  | { name?: string; kwh?: number; cop?: number }
+                  | undefined;
+                const pctText = `${formatDec1(Number(value))}%`;
+                const detail =
+                  payload && (payload.kwh ?? 0) > 0
+                    ? `${pctText} · ${formatDec1(payload.kwh ?? 0)} kWh · ${formatCop(payload.cop ?? 0)}/mes`
+                    : pctText;
+                return [detail, payload?.name ?? "Bloque AMI"];
+              }}
+            />
+          </PieChart>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
             <span className="text-2xl font-extrabold text-ink tabular-nums leading-none">
               {layer1Total}%
@@ -170,7 +171,7 @@ export function EndUsesTwoLayersCard({
         </ul>
       </div>
 
-      <div className="lg:col-span-6 rounded-2xl border border-dashed border-[#B7C7BF] bg-canvas p-5 space-y-4 flex flex-col justify-between">
+      <div className="lg:col-span-6 rounded-2xl border border-dashed border-[#B7C7BF] bg-canvas p-5 print:p-4 space-y-4 print:space-y-3 flex flex-col justify-between">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface text-ink-muted border border-border-epm px-2.5 py-0.5 text-xs font-semibold">
@@ -187,7 +188,7 @@ export function EndUsesTwoLayersCard({
           <p className="text-xs text-ink-muted mt-0.5">{endUses.methodology_note}</p>
         </div>
 
-        <ul className="grid sm:grid-cols-2 gap-2.5">
+        <ul className="grid sm:grid-cols-2 print:grid-cols-2 gap-2.5 print:gap-2">
           {endUses.layer_2_orientative.map((item, idx) => {
             const isOddLast =
               endUses.layer_2_orientative.length % 2 === 1 &&

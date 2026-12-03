@@ -168,7 +168,7 @@ export function EpmAdvisoryCard({
     <>
       <section
         aria-label="Asesoría con EPM sobre el plan de alivio"
-        className="rounded-2xl border border-[#CBE5D6] bg-epm-tint/45 p-5 space-y-3.5 shadow-[var(--shadow-card)] print-break-avoid"
+        className="rounded-2xl border border-[#CBE5D6] bg-epm-tint/45 p-5 print:p-4 space-y-3.5 print:space-y-2 shadow-[var(--shadow-card)] print-break-avoid"
       >
         <div className="flex items-start gap-3">
           <div className="size-9 rounded-xl bg-epm-deep text-white flex items-center justify-center shrink-0">
@@ -194,11 +194,20 @@ export function EpmAdvisoryCard({
         <button
           type="button"
           onClick={handleOpenModal}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-epm-primary px-4 py-2.5 text-xs font-semibold text-white hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.98]"
+          className="no-print w-full inline-flex items-center justify-center gap-2 rounded-full bg-epm-primary px-4 py-2.5 text-xs font-semibold text-white hover:bg-epm-deep transition-[transform,background-color] duration-150 ease-out active:scale-[0.98]"
         >
           <PhoneCall className="size-3.5" aria-hidden="true" />
           <span>Solicitar asesoría con EPM</span>
         </button>
+
+        <div className="print-only rounded-xl border border-[#CBE5D6] bg-surface px-3.5 py-2.5 text-xs text-ink">
+          <p className="font-semibold text-epm-deep">Canales oficiales de atención EPM</p>
+          <p className="text-ink-muted mt-0.5 tabular-nums">
+            Línea de atención: <strong className="text-ink">604 44 44 115</strong> · Portal
+            Clientes:{" "}
+            <strong className="text-ink">www.epm.com.co/clientesyusuarios/energia/</strong>
+          </p>
+        </div>
 
         <p className="text-[11px] text-ink-muted text-center">
           Gestión 100% local (sin envíos automáticos a APIs externas).

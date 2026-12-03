@@ -48,8 +48,8 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
   ];
 
   return (
-    <div className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] flex flex-col justify-between gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-border-epm">
+    <div className="lg:col-span-8 rounded-2xl border border-border-epm bg-surface p-5 sm:p-6 print:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-5 print:gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 print:pb-3 border-b border-border-epm">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-ink">
@@ -88,11 +88,11 @@ export function IceSummaryCard({ household }: IceSummaryCardProps) {
         </div>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-2 print:grid-cols-2 gap-4 print:gap-2.5">
         {subIndexCards.map((sub) => (
           <div
             key={sub.label}
-            className="rounded-xl border border-border-epm bg-canvas/60 p-3.5 space-y-2"
+            className="rounded-xl border border-border-epm bg-canvas/60 p-3.5 print:p-2.5 space-y-2 print:space-y-1.5"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-ink">

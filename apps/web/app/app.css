@@ -244,13 +244,26 @@ dialog.epm-modal[open]::backdrop {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm;
+    margin: 12mm;
   }
 
+  *,
+  *::before,
+  *::after {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  html,
   body {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #FFFFFF !important;
     color: #14201A !important;
-    font-size: 11pt;
+    font-size: 10pt;
+    overflow: visible !important;
   }
 
   .no-print {
@@ -271,10 +284,30 @@ dialog.epm-modal[open]::backdrop {
     page-break-inside: avoid;
   }
 
+  .print-tab-panel {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .print-section-heading {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-chart-box .recharts-wrapper,
+  .print-chart-box svg {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
   .print-full-width {
     width: 100% !important;
-    max-width: none !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  .print-full-width > div {
+    max-width: 100% !important;
   }
 }

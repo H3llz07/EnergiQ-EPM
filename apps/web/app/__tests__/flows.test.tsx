@@ -9,6 +9,7 @@ import { MotionProviders } from "~/components/MotionProviders";
 import { SectionTabs } from "~/components/SectionTabs";
 import { TechnicalGuideModal } from "~/components/TechnicalGuideModal";
 import { AppStateProvider } from "~/context/AppStateContext";
+import { EpmAdvisoryCard } from "~/components/household/EpmAdvisoryCard";
 import { HourlyCurveChart, HourlyCurveTooltip } from "~/components/household/HourlyCurveChart";
 import { IceSummaryCard } from "~/components/household/IceSummaryCard";
 import { LocalExplainerPanel } from "~/components/household/LocalExplainerPanel";
@@ -1131,5 +1132,41 @@ describe("EnergiQ Frontend Critical Flows", () => {
     expect(screen.getByText("Hora pico personal 24h")).toBeInTheDocument();
     expect(screen.getByText("21:00")).toBeInTheDocument();
     expect(screen.queryByText("personal_peak_hour")).not.toBeInTheDocument();
+  });
+
+  it("print layout adds page breaks, heading break-after-avoid, fixed print chart box, and static EPM channels", () => {
+    const hh = mockHouseholdDetail("H06", "OFF_1");
+    const { container } = render(
+      <MotionProviders>
+        <div>
+          <SectionTabs
+            ariaLabel="Secciones"
+            activeTabId="curva"
+            onChange={vi.fn()}
+            tabs={[
+              {
+                id: "curva",
+                label: "Curva 24h",
+                printTitle: "Curva horaria 24h y anomalías",
+                content: <HourlyCurveChart household={hh} />,
+              },
+            ]}
+          />
+          <EpmAdvisoryCard household={hh} selectedOfferIds={["OFF_1"]} simResult={null} />
+        </div>
+      </MotionProviders>,
+    );
+
+    const panel = container.querySelector('[role="tabpanel"]');
+    expect(panel).toHaveClass("print-tab-panel");
+    const printHeading = screen.getByText("Curva horaria 24h y anomalías");
+    expect(printHeading).toHaveClass("print-only", "print-section-heading");
+    expect(container.querySelector(".print-only.print-chart-box")).not.toBeNull();
+    expect(container.querySelector(".no-print")).not.toBeNull();
+
+    const modalTrigger = screen.getByRole("button", { name: /Solicitar asesoría con EPM/i });
+    expect(modalTrigger).toHaveClass("no-print");
+    expect(screen.getByText(/Canales oficiales de atención EPM/i)).toBeInTheDocument();
+    expect(screen.getByText(/604 44 44 115/)).toBeInTheDocument();
   });
 });

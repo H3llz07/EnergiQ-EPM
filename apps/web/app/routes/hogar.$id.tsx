@@ -156,14 +156,14 @@ function HouseholdInteractiveWorkspace({ household }: HouseholdWorkspaceProps) {
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+    <div className="grid lg:grid-cols-12 gap-5 print:gap-3 items-stretch">
       <ReliefPlanSimulator
         household={household}
         selectedOfferIds={selectedOfferIds}
         simResult={simResult}
         onToggleOffer={toggleOffer}
       />
-      <div className="lg:col-span-5 flex flex-col gap-5">
+      <div className="lg:col-span-5 flex flex-col gap-5 print:gap-3">
         <LocalExplainerPanel
           activeChip={activeChip}
           onSelectChip={setActiveChip}
@@ -301,9 +301,9 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         </div>
       }
     >
-      <div className="print-only border-b border-border-epm pb-3 mb-4">
-        <div className="flex items-center justify-between">
-          <div>
+      <div className="print-only border-b border-border-epm pb-2.5 mb-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-epm-deep">
               EnergiQ — Del Medidor a la Acción (EPM)
             </p>
@@ -312,7 +312,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
             </h1>
             <p className="text-xs text-ink-muted">{household.segment_label}</p>
           </div>
-          <p className="text-[11px] text-ink-muted text-end">
+          <p className="text-[11px] text-ink-muted text-end shrink-0">
             {household.dataset_mode === "synthetic_demo"
               ? "Modo demostración con datos sintéticos"
               : "Datos reales EPM"}
@@ -320,7 +320,10 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         </div>
       </div>
 
-      <section id="resumen-ice" className="grid lg:grid-cols-12 gap-5 items-stretch print-break-avoid">
+      <section
+        id="resumen-ice"
+        className="grid lg:grid-cols-12 gap-5 print:gap-3 items-stretch print-break-avoid"
+      >
         <IceSummaryCard household={household} />
         <PaymentHealthCard tariffRisk={household.tariff_risk} />
       </section>
@@ -329,7 +332,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
         <section
           id="meta-creg-101-120"
           aria-labelledby="creg-goal-heading"
-          className={`rounded-2xl border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3 print-break-avoid ${cregMeta.boxClass}`}
+          className={`rounded-2xl border p-4 sm:p-5 print:p-3.5 shadow-[var(--shadow-card)] space-y-3 print:space-y-2 print-break-avoid ${cregMeta.boxClass}`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -351,7 +354,7 @@ export default function HouseholdDetailRoute({ loaderData }: Route.ComponentProp
             </span>
           </div>
 
-          <dl className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+          <dl className="grid sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 gap-3 print:gap-2 text-xs tabular-nums">
             <div className="rounded-xl border border-border-epm bg-surface px-3.5 py-2.5">
               <dt className="text-ink-muted">Meta diaria 12m</dt>
               <dd className="mt-0.5 text-sm font-bold text-ink">
