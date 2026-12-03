@@ -85,3 +85,12 @@ def test_compute_billing_ami_reconciliation_measures_monthly_overlap() -> None:
     assert rec["cycles_compared"] == 1
     assert rec["median_ratio"] == pytest.approx(1.0, abs=1e-3)
     assert rec["mean_abs_diff_pct"] == pytest.approx(0.0, abs=1e-2)
+
+
+def test_generate_synthetic_dataset_has_non_uniform_notification_counts(tmp_path: Path) -> None:
+    import polars as pl
+
+    generate_synthetic_dataset(output_dir=tmp_path, n_households=30, days=10, seed=42)
+    notif_df = pl.read_csv(tmp_path / "notificaciones_sinteticas.csv")
+    counts = notif_df.group_by("household_id").len()
+    assert counts["len"].n_unique() > 1

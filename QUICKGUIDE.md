@@ -62,7 +62,7 @@ wsl docker compose up --build
 ### Modo real EPM (`epm_real`, local y sin subir datos crudos)
 ```powershell
 # 1. Generar artefactos procesados localmente desde data/raw/epm/
-uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --mode epm_real
+uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --dataset-mode epm_real
 
 # 2. Levantar contenedores leyendo los artefactos locales
 $env:DATASET_MODE = "epm_real"
@@ -77,5 +77,5 @@ wsl docker compose up --build
 1. Copiar los 5 archivos oficiales de `datos-reto.zip` dentro de `data/raw/epm/` (protegido por `.gitignore`).
 2. Ejecutar `uv run energiq audit --raw-dir data/raw/epm` para revisar columnas, faltantes, rango temporal y cobertura.
 3. Ajustar `configs/schema_mapping.yaml` si cambia algún encabezado (si hay anexos PDF, usar `uv run python scripts/extract_epm_pdf.py <pdf>`).
-4. Ejecutar `uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --mode epm_real` y verificar que `DemoBanner` desaparezca en la UI.
+4. Ejecutar `uv run energiq run --raw-dir data/raw/epm --processed-dir data/processed --outputs-dir outputs --dataset-mode epm_real` y verificar que `DemoBanner` desaparezca en la UI.
 5. Consultar `curl.exe -s http://127.0.0.1:8000/api/households/H01` o abrir `/hogar/H01` en la aplicación web.

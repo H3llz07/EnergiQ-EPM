@@ -199,16 +199,25 @@ def generate_synthetic_dataset(
                 }
             )
 
-        notif_rows.append(
-            {
-                "household_id": hh_id,
-                "sent_at": "2026-10-15T18:30:00",
-                "channel": "app_epm",
-                "message_type": (
-                    "alerta_punta" if archetype == "pico_nocturno" else "resumen_mensual"
-                ),
-            }
+        n_notifs = min(
+            4,
+            (2 if archetype == "pico_nocturno" else 1 if archetype == "consumo_irregular" else 0)
+            + (2 if prior_days > 5 else 0)
+            + (1 if rng.random() < 0.35 else 0),
         )
+        for k in range(n_notifs):
+            notif_rows.append(
+                {
+                    "household_id": hh_id,
+                    "sent_at": f"2026-10-{10 + k:02d}T18:30:00",
+                    "channel": "app_epm",
+                    "message_type": (
+                        "alerta_mora"
+                        if prior_days > 5
+                        else ("alerta_punta" if archetype == "pico_nocturno" else "resumen_mensual")
+                    ),
+                }
+            )
 
     ami_df = pl.concat(ami_frames, how="vertical")
     billing_df = pl.DataFrame(billing_rows)

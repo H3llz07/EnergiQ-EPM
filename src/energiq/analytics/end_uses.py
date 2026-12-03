@@ -5,12 +5,12 @@ from typing import Any
 
 import polars as pl
 
+from energiq.analytics.tariff_risk import DEFAULT_TARIFF_COP_PER_KWH, effective_tariff_expr
 from energiq.config import EndUseProxiesConfig
 
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
-DAY_HOURS = (6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
-PEAK_HOURS = (18, 19, 20)
-DEFAULT_TARIFF_COP = 770.0
+PEAK_HOURS = (18, 19, 20, 21)
+DEFAULT_TARIFF_COP = DEFAULT_TARIFF_COP_PER_KWH
 
 
 def _build_layer2_json(
@@ -144,16 +144,26 @@ def estimate_end_uses_two_layers(
             "monthly_kwh",
             "current_bill_cop",
             "active_unit_cop",
+            "subsidy_share",
             "effective_tariff_cop_per_kwh",
             "solar_export_share",
             "short_spike_intensity",
             "reactive_intensity",
+            "night_p10_kwh",
         )
         if c in features_df.columns
     ]
 
     has_is_anomaly = "is_anomaly" in hourly_profiles.columns
     anom_col = pl.col("is_anomaly").fill_null(False) if has_is_anomaly else pl.lit(False)
+
+    night_p10_df = (
+        features_df.select("household_id", pl.col("night_p10_kwh").alias("_night_p10_kwh"))
+        if "night_p10_kwh" in features_df.columns
+        else features_df.select(
+            "household_id", pl.lit(None, dtype=pl.Float64).alias("_night_p10_kwh")
+        )
+    )
 
     # Classify every hour 0..23 into 3 exhaustive blocks and measure excess in anomalous hours
     block_profiles = (
@@ -180,17 +190,42 @@ def estimate_end_uses_two_layers(
             .clip(lower_bound=0.0)
             .alias("_reg_h")
         )
+        .join(night_p10_df, on="household_id", how="left")
+        .with_columns(
+            pl.col("_reg_h").min().over("household_id").alias("_min_reg_h"),
+        )
+        .with_columns(
+            pl.when(pl.col("_night_p10_kwh").is_not_null() & (pl.col("_night_p10_kwh") > 0.0))
+            .then(pl.min_horizontal(pl.col("_min_reg_h"), pl.col("_night_p10_kwh")))
+            .otherwise(pl.col("_min_reg_h"))
+            .alias("_floor_h")
+        )
+        .with_columns(
+            (pl.col("_reg_h") - pl.col("_floor_h")).clip(lower_bound=0.0).alias("_above_floor_h")
+        )
     )
 
     block_sums = block_profiles.group_by("household_id").agg(
         pl.col("household_kwh").sum().alias("_total_24h"),
         pl.col("_anom_excess_h").sum().alias("_spike_24h"),
+        pl.col("_floor_h").first().fill_null(0.0).alias("_floor_h"),
+        pl.col("_reg_h").filter(pl.col("_block") == "day").sum().fill_null(0.0).alias("_day_sum"),
+        pl.col("_reg_h").filter(pl.col("_block") != "day").sum().fill_null(0.0).alias("_noct_sum"),
+        pl.col("_above_floor_h")
+        .filter(pl.col("_block") == "day")
+        .sum()
+        .fill_null(0.0)
+        .alias("_day_above_floor"),
+        pl.col("_above_floor_h")
+        .filter(pl.col("_block") != "day")
+        .sum()
+        .fill_null(0.0)
+        .alias("_noct_above_floor"),
         pl.col("_reg_h")
         .filter(pl.col("_block") == "night")
         .mean()
         .fill_null(0.0)
         .alias("_night_avg"),
-        pl.col("_reg_h").filter(pl.col("_block") == "day").sum().fill_null(0.0).alias("_day_sum"),
         pl.col("_reg_h")
         .filter(pl.col("_block") == "evening")
         .sum()
@@ -202,13 +237,13 @@ def estimate_end_uses_two_layers(
     recon_profiles = (
         block_profiles.join(block_sums, on="household_id", how="left")
         .with_columns(
-            pl.min_horizontal(pl.col("_total_24h") * 0.65 / 24.0, pl.col("_night_avg")).alias(
+            pl.min_horizontal(pl.col("_total_24h") * 0.65 / 24.0, pl.col("_floor_h")).alias(
                 "_base_h"
             )
         )
         .with_columns(
             pl.when(pl.col("_block") == "night")
-            .then(pl.col("_night_avg"))
+            .then(pl.max_horizontal(pl.col("_base_h"), pl.col("_night_avg")))
             .when(pl.col("_block") == "day")
             .then(pl.max_horizontal(pl.col("_base_h"), pl.col("_day_sum") / n_day))
             .otherwise(pl.max_horizontal(pl.col("_base_h"), pl.col("_evening_sum") / n_evening))
@@ -241,6 +276,7 @@ def estimate_end_uses_two_layers(
         "monthly_kwh",
         "current_bill_cop",
         "active_unit_cop",
+        "subsidy_share",
         "effective_tariff_cop_per_kwh",
         "solar_export_share",
     ):
@@ -250,7 +286,7 @@ def estimate_end_uses_two_layers(
         if col not in base.columns:
             base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias(col))
 
-    # Pure measured Layer 1 partition (100% of measured 24h energy, zero synthetic _anom_w)
+    # Pure measured Layer 1 partition (100% of measured 24h energy, continuous 24h floor)
     computed = (
         base.with_columns(
             pl.col("_total_24h").fill_null(0.0).alias("_tot"),
@@ -266,16 +302,12 @@ def estimate_end_uses_two_layers(
         .with_columns(
             pl.min_horizontal(
                 pl.col("_reg_tot") * 0.65,
-                pl.col("_night_avg").fill_null(0.0) * 24.0,
+                pl.col("_floor_h").fill_null(0.0) * 24.0,
             ).alias("_base_24h"),
         )
         .with_columns(
-            (pl.col("_day_sum").fill_null(0.0) - (pl.col("_base_24h") * n_day / 24.0))
-            .clip(lower_bound=0.0)
-            .alias("_day_exc"),
-            (pl.col("_evening_sum").fill_null(0.0) - (pl.col("_base_24h") * n_evening / 24.0))
-            .clip(lower_bound=0.0)
-            .alias("_peak_exc"),
+            pl.col("_day_above_floor").fill_null(0.0).clip(lower_bound=0.0).alias("_day_exc"),
+            pl.col("_noct_above_floor").fill_null(0.0).clip(lower_bound=0.0).alias("_peak_exc"),
         )
         .with_columns(
             (pl.col("_base_24h") + pl.col("_day_exc") + pl.col("_peak_exc")).alias("_raw_sum")
@@ -353,26 +385,13 @@ def estimate_end_uses_two_layers(
             .alias("coherence_score"),
         )
         .with_columns(
-            pl.when(
-                pl.col("effective_tariff_cop_per_kwh").is_not_null()
-                & (pl.col("effective_tariff_cop_per_kwh") >= 250.0)
-                & (pl.col("effective_tariff_cop_per_kwh") <= 1500.0)
-            )
-            .then(pl.col("effective_tariff_cop_per_kwh"))
-            .when(
-                pl.col("active_unit_cop").is_not_null()
-                & (pl.col("active_unit_cop") >= 250.0)
-                & (pl.col("active_unit_cop") <= 1500.0)
-            )
-            .then(pl.col("active_unit_cop"))
-            .when(
-                pl.col("current_bill_cop").is_not_null()
-                & (pl.col("current_bill_cop") > 0.0)
-                & (pl.col("monthly_kwh").fill_null(0.0) > 0.0)
-            )
-            .then((pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(250.0, 1500.0))
-            .otherwise(float(tariff_cop_per_kwh))
-            .alias("_eff_tariff")
+            effective_tariff_expr(
+                default_tariff=tariff_cop_per_kwh,
+                has_eff_col=True,
+                has_unit_col=True,
+                has_sub_col=True,
+                has_bill_col=True,
+            ).alias("_eff_tariff")
         )
         .with_columns(
             (pl.col("monthly_kwh").fill_null(0.0) * pl.col("carga_base_pct") / 100.0)

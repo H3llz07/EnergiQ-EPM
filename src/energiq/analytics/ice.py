@@ -329,13 +329,25 @@ def compute_ice_scores(
             else pl.Series("calidad_electrica", [None] * suff_df.height, dtype=pl.Float64)
         )
 
+        if (
+            "solar_export_share" in suff_df.columns
+            and suff_df["solar_export_share"].fill_null(0.0).max() > 0.05
+        ):
+            prosumer_mask = (suff_df["solar_export_share"].fill_null(0.0) > 0.05).to_list()
+            peer_groups_display = [
+                f"{grp} · Prosumidor solar" if is_pros else grp
+                for grp, is_pros in zip(peer_groups, prosumer_mask, strict=True)
+            ]
+        else:
+            peer_groups_display = peer_groups
+
         scored_suff = suff_df.with_columns(
             pl.Series("curva_punta", np.round(curva_punta, 2), dtype=pl.Float64),
             pl.Series("estabilidad", np.round(estabilidad, 2), dtype=pl.Float64),
             pl.Series("carga_base", np.round(carga_base, 2), dtype=pl.Float64),
             calidad_series,
             pl.Series("ice_score", np.round(base_ice, 2), dtype=pl.Float64),
-            pl.Series("peer_group", peer_groups, dtype=pl.String),
+            pl.Series("peer_group", peer_groups_display, dtype=pl.String),
         )
 
     scored_insuff = insuff_df.with_columns(
@@ -356,6 +368,15 @@ def compute_ice_scores(
             "monotónico de colas hacia [2, 98] para distinguir hogares evaluados de "
             "casos sin cobertura."
         )
+        if (
+            "solar_export_share" in suff_df.columns
+            and float(suff_df["solar_export_share"].fill_null(0.0).max() or 0.0) > 0.05
+        ):
+            assumptions.append(
+                "Prosumidores solares (>5% exportación): factor de potencia y denominadores "
+                "ICE evaluados sobre flujo bidireccional (importación + exportación) "
+                "para evitar distorsiones por consumo neto cercano a cero al mediodía."
+            )
         if not peer_stratification_used:
             has_valid_stratum = (
                 "stratum" in suff_df.columns

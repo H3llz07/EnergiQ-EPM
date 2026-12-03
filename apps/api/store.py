@@ -189,7 +189,7 @@ class ArtifactStore:
         path = self.data_path / ARTIFACT_FILES["anomaly_events"]
         if not path.exists():
             return []
-        index = self._get_indexed_rows("anomaly_events", "anomaly events", sort_col="timestamp")
+        index = self._get_indexed_rows("anomaly_events", "anomaly events")
         return [dict(r) for r in index.get(household_id, [])]
 
     def load_household_recommendations(self, household_id: str) -> list[dict[str, Any]]:

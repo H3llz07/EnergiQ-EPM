@@ -86,7 +86,7 @@ Para ver comandos detallados y pruebas rápidas con `curl`, consulta [QUICKGUIDE
 | :--- | :--- | :--- | :--- |
 | Meta individual (`<90 %` crédito, `>110 %` recargo `+30 %`/`+50 %` y exención `PREPAGO`) | **CREG** — *Resoluciones CREG 101 120, 101 126 y 101 142 de 2026* (`creg.gov.co`) | 2026 | 2026-12-02 |
 | Choque tarifario Base (`+15 %`), umbral de subsistencia `130 kWh` (>1.000 m s. n. m.) y subsidios | **EPM** — *Pliegos de Tarifas Energía Eléctrica Antioquia 2026* (`epm.com.co`) | 2026 | 2026-12-02 |
-| Ventana punta del sistema (`18:00–20:59`) | **XM (CND)** — *Informes de Operación del SIN 2024–2025* (`xm.com.co`) | 2024–2025 | 2026-12-02 |
+| Ventana punta del sistema (`18:00–21:59`, periodos XM 19–22) | **XM (CND)** — *Informes de Operación del SIN 2024–2025* (`xm.com.co`) | 2024–2025 | 2026-12-02 |
 | Autogeneración colectiva / VPP (`SOLAR_COMUNITARIA`) y bidireccional (`SOLAR`) | **CREG** — *Resolución CREG 101 072 de 2025* y *CREG 174 de 2021* (`creg.gov.co`) | 2021–2025 | 2026-12-02 |
 | Penalización de energía reactiva inductiva (`>50 %`) y `Factor M` | **CREG** — *Resolución CREG 015 de 2018* (`creg.gov.co`) | Vigente 2026 | 2026-12-02 |
 | Bandas orientativas de usos finales residenciales (Capa 2 NILM) | **UPME / MinEnergía** — *PAI-PROURE 2022–2030 y Balance de Energía Útil (BEU)* (`upme.gov.co`) | 2022–2024 | 2026-12-02 |

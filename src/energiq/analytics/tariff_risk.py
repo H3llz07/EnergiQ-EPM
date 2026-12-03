@@ -1,6 +1,7 @@
 """Supervised delinquency probability (panel GroupKFold, monotonic benchmark) & tariff risk."""
 
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,13 +18,17 @@ from energiq.features.ami_features import compute_ami_features_until, normalize_
 DEFAULT_TARIFF_COP_PER_KWH = 770.0
 MIN_EFFECTIVE_TARIFF_COP = 250.0
 MAX_EFFECTIVE_TARIFF_COP = 1500.0
+MAX_SUBSIDY_DISCOUNT_SHARE = 0.85
 MORA_DAYS_THRESHOLD = 5
+SEVERE_OPEN_ARREARS_DAYS = 15
+OVERDUE_LOG_REF_DAYS = 180.0
 HIGH_RISK_THRESHOLD_PROB = 0.55
+MEDIUM_RISK_THRESHOLD_SCORE = 35.0
 HIGH_RISK_THRESHOLD_SCORE = 55.0
 
 TARGET_DEFINITION_ES = (
     "days_overdue > 5 sobre facturas maduras (Pagada tardía o Pendiente vencida al corte ref_date) "
-    "+ piso operativo de mora abierta (dias_mora.csv)."
+    "+ piso operativo gradual para mora abierta severa (dias_mora.csv)."
 )
 CANCELADA_POLICY_ES = (
     "Regla híbrida: excluye Cancelada sin fecha de pago (anuladas/reexpedidas) y duplicadas con "
@@ -35,6 +40,7 @@ MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
         "_bill_ratio",
         "_bill_trend",
         "_prior_overdue_norm",
+        "_prior_mora_rate",
         "anomaly_rate",
         "peak_share",
         "volatility_cv",
@@ -42,16 +48,19 @@ MONOTONIC_INCREASING_FEATURES: frozenset[str] = frozenset(
 )
 
 
-def _format_peak_window(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> str:
+def _format_peak_window(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21)) -> str:
     if not peak_hours:
-        return "18:00–21:00"
+        return "18:00–22:00"
     return f"{min(peak_hours):02d}:00–{max(peak_hours) + 1:02d}:00"
 
 
-def _feature_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> dict[str, str]:
+def _feature_labels_es(
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
+) -> dict[str, str]:
     win = _format_peak_window(peak_hours)
     return {
         "_prior_overdue_norm": "Historial de atraso en periodo previo",
+        "_prior_mora_rate": "Frecuencia histórica de atrasos en ciclos previos",
         "peak_share": f"Consumo concentrado en ventana punta SIN ({win})",
         "volatility_cv": "Alta variabilidad diaria entre jornadas",
         "anomaly_rate": "Picos anómalos frecuentes frente a su patrón",
@@ -64,10 +73,13 @@ def _feature_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -
     }
 
 
-def _protective_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)) -> dict[str, str]:
+def _protective_labels_es(
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
+) -> dict[str, str]:
     win = _format_peak_window(peak_hours)
     return {
         "_prior_overdue_norm": "Historial de pagos al día sin atrasos recientes",
+        "_prior_mora_rate": "Historial consistente de pagos puntuales",
         "peak_share": f"Bajo peso de consumo en ventana punta SIN ({win})",
         "volatility_cv": "Estabilidad diaria consistente entre jornadas",
         "anomaly_rate": "Baja tasa de picos anómalos horarios",
@@ -80,8 +92,73 @@ def _protective_labels_es(peak_hours: list[int] | tuple[int, ...] = (18, 19, 20)
     }
 
 
-FEATURE_LABELS_ES: dict[str, str] = _feature_labels_es()
-PROTECTIVE_LABELS_ES: dict[str, str] = _protective_labels_es()
+def effective_tariff_expr(
+    default_tariff: float = DEFAULT_TARIFF_COP_PER_KWH,
+    *,
+    has_eff_col: bool = False,
+    has_unit_col: bool = True,
+    has_sub_col: bool = True,
+    has_bill_col: bool = True,
+) -> pl.Expr:
+    """Resolve net post-subsidy effective tariff (COP/kWh) consistently across modules."""
+    sub_discount = (
+        pl.col("subsidy_share").fill_null(0.0).clip(0.0, MAX_SUBSIDY_DISCOUNT_SHARE)
+        if has_sub_col
+        else pl.lit(0.0)
+    )
+    net_from_unit = (pl.col("active_unit_cop") * (1.0 - sub_discount)).clip(
+        MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
+    )
+
+    expr: pl.Expr = pl.lit(float(default_tariff))
+    if has_bill_col:
+        expr = (
+            pl.when(
+                pl.col("current_bill_cop").is_not_null()
+                & (pl.col("current_bill_cop") > 0.0)
+                & (pl.col("monthly_kwh").fill_null(0.0) > 0.0)
+            )
+            .then(
+                (pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(
+                    MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
+                )
+            )
+            .otherwise(expr)
+        )
+    if has_unit_col:
+        expr = (
+            pl.when(
+                pl.col("active_unit_cop").is_not_null()
+                & (pl.col("active_unit_cop") >= MIN_EFFECTIVE_TARIFF_COP)
+                & (pl.col("active_unit_cop") <= MAX_EFFECTIVE_TARIFF_COP)
+            )
+            .then(net_from_unit)
+            .otherwise(expr)
+        )
+    if has_eff_col:
+        expr = (
+            pl.when(
+                pl.col("effective_tariff_cop_per_kwh").is_not_null()
+                & (pl.col("effective_tariff_cop_per_kwh") >= MIN_EFFECTIVE_TARIFF_COP)
+                & (pl.col("effective_tariff_cop_per_kwh") <= MAX_EFFECTIVE_TARIFF_COP)
+            )
+            .then(pl.col("effective_tariff_cop_per_kwh"))
+            .otherwise(expr)
+        )
+    return expr.round(3)
+
+
+def resolve_effective_tariff_vector(df: pl.DataFrame, default_tariff: float) -> np.ndarray:
+    """Resolve per-household net post-subsidy COP/kWh matching effective_tariff_expr."""
+    cols = set(df.columns)
+    expr = effective_tariff_expr(
+        default_tariff=default_tariff,
+        has_eff_col="effective_tariff_cop_per_kwh" in cols,
+        has_unit_col="active_unit_cop" in cols,
+        has_sub_col="subsidy_share" in cols,
+        has_bill_col="current_bill_cop" in cols and "monthly_kwh" in cols,
+    )
+    return df.select(expr.alias("_tar"))["_tar"].to_numpy().astype(np.float64)
 
 
 @dataclass(frozen=True)
@@ -400,6 +477,18 @@ def _aggregate_billing_leak_safe(
     use_lag = counts.height > 0 and (multi_count / counts.height) >= 0.5
     model_mode = "prospective_lag" if use_lag else "cross_sectional_fallback"
 
+    log_denom = math.log1p(OVERDUE_LOG_REF_DAYS)
+    sorted_bill = sorted_bill.with_columns(
+        (
+            (pl.col("days_overdue") > MORA_DAYS_THRESHOLD)
+            | pl.col("payment_status")
+            .str.to_lowercase()
+            .is_in(["en_mora", "mora", "overdue", "vencido"])
+        )
+        .cast(pl.Float64)
+        .alias("_is_mora_row")
+    )
+
     last_rows = (
         sorted_bill.group_by("household_id")
         .agg(
@@ -408,6 +497,7 @@ def _aggregate_billing_leak_safe(
             pl.col("days_overdue").last().alias("days_overdue"),
             pl.col("payment_status").last().alias("_last_status"),
             pl.col("subsidy_cop").last().alias("_last_subsidy"),
+            pl.col("_is_mora_row").mean().fill_null(0.0).alias("_matured_mora_rate"),
             pl.len().alias("_n_periods"),
         )
         .join(all_hist, on="household_id", how="left")
@@ -443,6 +533,7 @@ def _aggregate_billing_leak_safe(
                 "_model_subsidy"
             ),
             pl.col("_prior_days_overdue").fill_null(0).alias("_prior_days"),
+            pl.col("_matured_mora_rate").alias("prior_mora_rate"),
             pl.when(
                 pl.col("_median_prior_bill").is_not_null()
                 & (pl.col("_median_prior_bill") > 0.0)
@@ -462,6 +553,7 @@ def _aggregate_billing_leak_safe(
             pl.col("current_bill_cop").alias("_model_bill"),
             pl.col("_latest_subsidy").alias("_model_subsidy"),
             pl.lit(0).cast(pl.Int64).alias("_prior_days"),
+            pl.lit(0.0).alias("prior_mora_rate"),
             pl.lit(0.0).alias("_bill_trend"),
         )
 
@@ -486,7 +578,10 @@ def _aggregate_billing_leak_safe(
         .otherwise(pl.lit(0))
         .cast(pl.Int64)
         .alias("_target_mora"),
-        (pl.col("_prior_days") / 30.0).clip(0.0, 1.0).alias("_prior_overdue_norm"),
+        (pl.col("_prior_days").clip(lower_bound=0).cast(pl.Float64).log1p() / log_denom)
+        .clip(0.0, 1.0)
+        .alias("_prior_overdue_norm"),
+        pl.col("prior_mora_rate").clip(0.0, 1.0).alias("_prior_mora_rate"),
     )
 
     bill_agg = base_ids.join(
@@ -500,6 +595,8 @@ def _aggregate_billing_leak_safe(
             "_bill_trend",
             "_target_mora",
             "_prior_overdue_norm",
+            "prior_mora_rate",
+            "_prior_mora_rate",
             "reactive_surcharge_total_cop",
             "mora_interest_months",
             "active_unit_cop",
@@ -522,6 +619,8 @@ def _aggregate_billing_leak_safe(
         pl.col("_bill_trend").fill_null(0.0),
         pl.col("_target_mora").fill_null(0).cast(pl.Int64),
         pl.col("_prior_overdue_norm").fill_null(0.0),
+        pl.col("prior_mora_rate").fill_null(0.0),
+        pl.col("_prior_mora_rate").fill_null(0.0),
         pl.col("reactive_surcharge_total_cop").fill_null(0.0),
         pl.col("mora_interest_months").fill_null(0).cast(pl.Int64),
     )
@@ -532,6 +631,7 @@ def _aggregate_billing_leak_safe(
             pl.col("days_overdue").shift(1).over("household_id").alias("_prev_days"),
             pl.col("bill_amount_cop").shift(1).over("household_id").alias("_prev_bill"),
             pl.col("subsidy_cop").shift(1).over("household_id").alias("_prev_sub"),
+            pl.col("_is_mora_row").shift(1).fill_null(0.0).over("household_id").alias("_prev_mora"),
             pl.col("bill_amount_cop")
             .shift(1)
             .rolling_median(window_size=12, min_samples=1)
@@ -539,9 +639,22 @@ def _aggregate_billing_leak_safe(
             .alias("_med_prev_bill"),
             pl.int_range(pl.len()).over("household_id").alias("_cycle_idx"),
         )
+        .with_columns(
+            (
+                pl.col("_prev_mora").cum_sum().over("household_id")
+                / pl.col("_cycle_idx").clip(lower_bound=1)
+            )
+            .clip(0.0, 1.0)
+            .alias("_prior_mora_rate")
+        )
         .filter(pl.col("_cycle_idx") >= 1)
         .with_columns(
-            (pl.col("_prev_days").fill_null(0) / 30.0).clip(0.0, 1.0).alias("_prior_overdue_norm"),
+            (
+                pl.col("_prev_days").fill_null(0).clip(lower_bound=0).cast(pl.Float64).log1p()
+                / log_denom
+            )
+            .clip(0.0, 1.0)
+            .alias("_prior_overdue_norm"),
             pl.col("_prev_bill").fill_null(0.0).alias("_model_bill"),
             pl.when(
                 (pl.col("_prev_bill").fill_null(0.0) + pl.col("_prev_sub").fill_null(0.0)) > 0.0
@@ -562,16 +675,7 @@ def _aggregate_billing_leak_safe(
             )
             .otherwise(0.0)
             .alias("_bill_trend"),
-            pl.when(
-                (pl.col("days_overdue") > MORA_DAYS_THRESHOLD)
-                | pl.col("payment_status")
-                .str.to_lowercase()
-                .is_in(["en_mora", "mora", "overdue", "vencido"])
-            )
-            .then(pl.lit(1))
-            .otherwise(pl.lit(0))
-            .cast(pl.Int64)
-            .alias("_target_mora"),
+            pl.col("_is_mora_row").cast(pl.Int64).alias("_target_mora"),
         )
         .select(
             "household_id",
@@ -580,6 +684,7 @@ def _aggregate_billing_leak_safe(
             "_subsidy_share",
             "_bill_trend",
             "_prior_overdue_norm",
+            "_prior_mora_rate",
             "_target_mora",
         )
     )
@@ -629,7 +734,7 @@ def _build_signed_attributions(
     X_live: np.ndarray,
     model_artifact: dict[str, Any],
     open_arrears_boost: np.ndarray,
-    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
 ) -> list[str]:
     """Compute signed per-household local attributions from the winning ensemble."""
     n_rows, n_feats = X_live.shape
@@ -728,7 +833,7 @@ def evaluate_supervised_tariff_risk(
     notifications_df: pl.DataFrame | None = None,
     open_arrears_df: pl.DataFrame | None = None,
     ami_lf: pl.LazyFrame | pl.DataFrame | None = None,
-    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
 ) -> TariffRiskResult:
     """Estimate OOF-calibrated delinquency probability (GroupKFold benchmark) + tariff exposure."""
     extra_cols = [
@@ -764,6 +869,8 @@ def evaluate_supervised_tariff_risk(
             pl.lit(0.0).alias("_bill_trend"),
             pl.lit(0).cast(pl.Int64).alias("_target_mora"),
             pl.lit(0.0).alias("_prior_overdue_norm"),
+            pl.lit(0.0).alias("prior_mora_rate"),
+            pl.lit(0.0).alias("_prior_mora_rate"),
             pl.lit(0.0).alias("reactive_surcharge_total_cop"),
             pl.lit(0).cast(pl.Int64).alias("mora_interest_months"),
             pl.lit(None, dtype=pl.Float64).alias("active_unit_cop"),
@@ -775,28 +882,16 @@ def evaluate_supervised_tariff_risk(
         )
 
     bill_agg = bill_agg.with_columns(
-        pl.when(
-            pl.col("active_unit_cop").is_not_null()
-            & (pl.col("active_unit_cop") >= MIN_EFFECTIVE_TARIFF_COP)
-            & (pl.col("active_unit_cop") <= MAX_EFFECTIVE_TARIFF_COP)
-        )
-        .then(pl.col("active_unit_cop"))
-        .when(
-            pl.col("current_bill_cop").is_not_null()
-            & (pl.col("current_bill_cop") > 0.0)
-            & (pl.col("monthly_kwh") > 0.0)
-        )
-        .then(
-            (pl.col("current_bill_cop") / pl.col("monthly_kwh")).clip(
-                MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
-            )
-        )
-        .otherwise(float(tariff_cop_per_kwh))
-        .round(3)
-        .alias("effective_tariff_cop_per_kwh")
+        effective_tariff_expr(
+            default_tariff=tariff_cop_per_kwh,
+            has_eff_col=False,
+            has_unit_col=True,
+            has_sub_col=True,
+            has_bill_col=True,
+        ).alias("effective_tariff_cop_per_kwh")
     )
 
-    # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) strictly for live exposure
+    # Integrate active open arrears (dias_mora.csv + fecha_pago.csv) without triple-counting
     if open_arrears_df is not None and not open_arrears_df.is_empty():
         bill_agg = bill_agg.join(
             open_arrears_df.select(["household_id", "open_arrears_count", "open_arrears_max_days"]),
@@ -812,6 +907,7 @@ def evaluate_supervised_tariff_risk(
             pl.lit(0).cast(pl.Int64).alias("open_arrears_max_days"),
         )
 
+    log_denom = math.log1p(OVERDUE_LOG_REF_DAYS)
     bill_agg = bill_agg.with_columns(
         pl.max_horizontal(pl.col("days_overdue"), pl.col("open_arrears_max_days"))
         .cast(pl.Int64)
@@ -819,7 +915,9 @@ def evaluate_supervised_tariff_risk(
     ).with_columns(
         pl.max_horizontal(
             pl.col("_prior_overdue_norm"),
-            (pl.col("days_overdue") / 30.0).clip(0.0, 1.0),
+            (pl.col("days_overdue").clip(lower_bound=0).cast(pl.Float64).log1p() / log_denom).clip(
+                0.0, 1.0
+            ),
         ).alias("_live_overdue_norm")
     )
 
@@ -833,11 +931,13 @@ def evaluate_supervised_tariff_risk(
         .then(0.0)
         .otherwise(
             (
-                32.0 * (pl.col("current_bill_cop") / bill_scale).clip(0.0, 1.0)
-                + 23.0 * pl.col("subsidy_share").clip(0.0, 1.0)
-                + 18.0 * (pl.col("peak_share").fill_null(0.0) * 2.0).clip(0.0, 1.0)
-                + 20.0 * (pl.col("days_overdue") / 30.0).clip(0.0, 1.0)
-                + 7.0 * (pl.col("open_arrears_count") / 3.0).clip(0.0, 1.0)
+                38.0 * (pl.col("current_bill_cop") / bill_scale).clip(0.0, 1.0)
+                + 25.0 * pl.col("subsidy_share").clip(0.0, 1.0)
+                + 20.0 * (pl.col("peak_share").fill_null(0.0) * 2.0).clip(0.0, 1.0)
+                + 17.0
+                * (
+                    pl.col("days_overdue").clip(lower_bound=0).cast(pl.Float64).log1p() / log_denom
+                ).clip(0.0, 1.0)
             ).clip(0.0, 100.0)
         )
         .round(2)
@@ -855,6 +955,7 @@ def evaluate_supervised_tariff_risk(
             "_subsidy_share",
             "_bill_trend",
             "_prior_overdue_norm" if model_mode == "prospective_lag" else None,
+            "_prior_mora_rate" if model_mode == "prospective_lag" else None,
             "_notifications_norm" if notifications_df is not None else None,
         )
         if c is not None and c in enriched.columns
@@ -1115,14 +1216,14 @@ def evaluate_supervised_tariff_risk(
 
             oa_count = suff_df["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
             oa_days = suff_df["open_arrears_max_days"].fill_null(0).to_numpy().astype(np.float64)
-            has_active_arrears = (oa_count > 0) & (oa_days > MORA_DAYS_THRESHOLD)
+            has_active_arrears = (oa_count > 0) & (oa_days > SEVERE_OPEN_ARREARS_DAYS)
             arrears_floor = np.where(
                 has_active_arrears,
                 np.minimum(
-                    0.95,
-                    0.42
-                    + 0.08 * np.minimum(oa_count, 4.0)
-                    + 0.12 * np.minimum(oa_days / 180.0, 1.5),
+                    0.92,
+                    0.38
+                    + 0.05 * np.minimum(oa_count, 4.0)
+                    + 0.08 * (np.log1p(oa_days) / np.log1p(365.0)),
                 ),
                 0.0,
             )
@@ -1196,7 +1297,7 @@ def evaluate_supervised_tariff_risk(
     ).with_columns(
         pl.when(pl.col("tariff_risk_score") >= HIGH_RISK_THRESHOLD_SCORE)
         .then(pl.lit("alto"))
-        .when(pl.col("tariff_risk_score") >= 28.0)
+        .when(pl.col("tariff_risk_score") >= MEDIUM_RISK_THRESHOLD_SCORE)
         .then(pl.lit("medio"))
         .otherwise(pl.lit("bajo"))
         .alias("tariff_risk_level"),
@@ -1260,6 +1361,7 @@ def evaluate_supervised_tariff_risk(
         "days_overdue",
         "open_arrears_count",
         "open_arrears_max_days",
+        pl.col("prior_mora_rate").fill_null(0.0).round(4),
         pl.col("subsidy_share").round(4),
         pl.col("_bill_trend").fill_null(0.0).round(4).alias("bill_trend"),
         pl.col("_notifications_norm").fill_null(0.0).round(4).alias("notifications_norm"),
@@ -1290,7 +1392,7 @@ def compute_tariff_risk(
     notifications_df: pl.DataFrame | None = None,
     open_arrears_df: pl.DataFrame | None = None,
     ami_lf: pl.LazyFrame | pl.DataFrame | None = None,
-    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
 ) -> pl.DataFrame:
     """Compute separate supervised delinquency probability and tariff exposure per household."""
     return evaluate_supervised_tariff_risk(

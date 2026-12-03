@@ -31,6 +31,11 @@ const CREG_BAND_META: Record<
   string,
   { badgeText: string; badgeClass: string; boxClass: string }
 > = {
+  baja_ocupacion: {
+    badgeText: "Banda <20% · Baja ocupación / posible corte",
+    badgeClass: "bg-canvas text-ink-muted border-border-epm",
+    boxClass: "border-border-epm bg-canvas/60",
+  },
   credito_lt_90: {
     badgeText: "Banda <90% · Zona de incentivo",
     badgeClass: "bg-epm-tint text-epm-deep border-[#CBE5D6]",

@@ -1,6 +1,6 @@
 # Calibrated El Niño flexibility and tariff exposure simulation parameters (EPM real cohort)
 provisional: false
-peak_hours: [18, 19, 20]
+peak_hours: [18, 19, 20, 21]
 tariff_cop_per_kwh: 770
 horizon_months: 6
 cohort_scale_households: 250000

@@ -18,8 +18,18 @@ SOLAR_MIDDAY_MAX_HOUR = 16
 SOLAR_NET_ZERO_MEDIAN_KW = 0.02
 SOLAR_MIDDAY_MIN_DEV_KW = 0.25
 MAD_EPSILON = 1e-9
-HOUR_RECURRENCE_MIN_RATE = 0.03
-HOUR_RECURRENCE_MIN_COUNT = 3
+HOUR_RECURRENCE_MIN_RATE = 0.05
+HOUR_RECURRENCE_MIN_COUNT_LONG = 5
+HOUR_RECURRENCE_MIN_COUNT_SHORT = 3
+MAX_CHRONIC_ANOMALY_HOURS = 4
+CREG_MIN_DAY_HOURS = 20
+CREG_MIN_FULL_DAYS = 3
+CREG_MIN_MONTH_DAYS = 10
+CREG_VACANCY_RATIO_PCT = 20.0
+CREG_MIN_ACTIVE_DAILY_KWH = 0.25
+CREG_MIN_ACTIVE_DAYS_30D = 15
+PROSUMER_EXPORT_THRESHOLD = 0.05
+MIN_APPARENT_KVA_FOR_PF = 0.02
 HOURS_PER_MONTH = 720.0
 NIGHT_HOURS = (0, 1, 2, 3, 4, 5)
 
@@ -169,7 +179,7 @@ class AmiFeaturesResult:
 
 def extract_ami_features(
     ami_frame: pl.LazyFrame | pl.DataFrame,
-    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
     billing_df: pl.DataFrame | None = None,
 ) -> AmiFeaturesResult:
     """Extract size-invariant AMI features, 24h profiles, and regime-aware MAD anomalies."""
@@ -194,13 +204,17 @@ def extract_ami_features(
     neg_active_export = (-pl.col("active_kwh").fill_null(0.0)).clip(lower_bound=0.0)
     export_expr = pl.max_horizontal(pre_extracted_export, neg_active_export + extra_export)
 
-    enriched = lf.filter(pl.col("active_kwh").is_not_null()).with_columns(
-        pl.col("timestamp").dt.hour().cast(pl.Int32).alias("hour"),
-        pl.col("timestamp").dt.date().alias("date"),
-        pl.col("timestamp").dt.quarter().cast(pl.Int32).alias("quarter_bucket"),
-        (pl.col("timestamp").dt.weekday() >= 6).alias("is_weekend"),
-        pl.col("active_kwh").clip(lower_bound=0.0).alias("active_kwh"),
-        export_expr.alias("solar_export_kwh"),
+    enriched = (
+        lf.filter(pl.col("active_kwh").is_not_null())
+        .with_columns(
+            pl.col("timestamp").dt.hour().cast(pl.Int32).alias("hour"),
+            pl.col("timestamp").dt.date().alias("date"),
+            pl.col("timestamp").dt.quarter().cast(pl.Int32).alias("quarter_bucket"),
+            (pl.col("timestamp").dt.weekday() >= 6).alias("is_weekend"),
+            pl.col("active_kwh").clip(lower_bound=0.0).alias("active_kwh"),
+            export_expr.alias("solar_export_kwh"),
+        )
+        .with_columns((pl.col("active_kwh") + pl.col("solar_export_kwh")).alias("bidir_active_kwh"))
     )
 
     # 1. Seasonal quarterly + regime-aware MAD via shared Polars window expressions
@@ -222,6 +236,7 @@ def extract_ami_features(
                 "peak_share": pl.Float64,
                 "load_factor": pl.Float64,
                 "night_base_ratio": pl.Float64,
+                "night_p10_kwh": pl.Float64,
                 "volatility_cv": pl.Float64,
                 "anomaly_count": pl.Int64,
                 "anomaly_rate": pl.Float64,
@@ -300,17 +315,46 @@ def extract_ami_features(
         .drop("_abs_z")
     )
 
-    # 3. 24-hour profiles guaranteed across hours 0..23
+    # 3. 24-hour profiles guaranteed across hours 0..23 with capped chronic anomaly markers
+    hh_days = scored.group_by("household_id").agg(pl.col("date").n_unique().alias("_hh_days"))
     households = scored.select("household_id").unique().sort("household_id")
     hours_grid = pl.DataFrame({"hour": list(range(24))}, schema={"hour": pl.Int32})
     full_grid = households.join(hours_grid, how="cross")
 
-    raw_hourly = scored.group_by(["household_id", "hour"]).agg(
-        pl.col("active_kwh").mean().alias("household_kwh"),
-        (
-            (pl.col("is_anomaly_reading").mean() >= HOUR_RECURRENCE_MIN_RATE)
-            & (pl.col("is_anomaly_reading").sum() >= HOUR_RECURRENCE_MIN_COUNT)
-        ).alias("is_anomaly"),
+    raw_hourly = (
+        scored.group_by(["household_id", "hour"])
+        .agg(
+            pl.col("active_kwh").mean().alias("household_kwh"),
+            pl.col("is_anomaly_reading").mean().fill_null(0.0).alias("_anom_rate"),
+            pl.col("is_anomaly_reading").sum().cast(pl.Int64).alias("_anom_cnt"),
+        )
+        .join(hh_days, on="household_id", how="left")
+        .with_columns(
+            pl.when(pl.col("_hh_days") >= 60)
+            .then(pl.lit(HOUR_RECURRENCE_MIN_COUNT_LONG))
+            .otherwise(pl.lit(HOUR_RECURRENCE_MIN_COUNT_SHORT))
+            .alias("_min_cnt")
+        )
+        .with_columns(
+            (
+                (pl.col("_anom_rate") >= HOUR_RECURRENCE_MIN_RATE)
+                & (pl.col("_anom_cnt") >= pl.col("_min_cnt"))
+            ).alias("_cand_anom")
+        )
+        .sort(
+            ["household_id", "_anom_rate", "_anom_cnt", "hour"],
+            descending=[False, True, True, False],
+        )
+        .with_columns(
+            (
+                pl.col("_cand_anom")
+                & (
+                    pl.col("_cand_anom").cast(pl.Int64).cum_sum().over("household_id")
+                    <= MAX_CHRONIC_ANOMALY_HOURS
+                )
+            ).alias("is_anomaly")
+        )
+        .select("household_id", "hour", "household_kwh", "is_anomaly")
     )
 
     hourly_profiles = (
@@ -334,7 +378,10 @@ def extract_ami_features(
     daily_totals = (
         scored.sort(["household_id", "timestamp"])
         .group_by(["household_id", "date"], maintain_order=True)
-        .agg(pl.col("active_kwh").sum().alias("_daily_kwh"))
+        .agg(
+            pl.col("active_kwh").sum().alias("_daily_kwh"),
+            pl.len().alias("_hours_in_day"),
+        )
         .sort(["household_id", "date"])
     )
     daily_stats = daily_totals.group_by("household_id", maintain_order=True).agg(
@@ -399,28 +446,67 @@ def extract_ami_features(
         )
     )
 
-    # 4b. CREG 101 120 de 2026 individual baseline (median of last 12 months) vs last 30 days
-    monthly_daily = (
-        daily_totals.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("_ym"))
+    # 4b. CREG 101 120 de 2026: full-day filter (>=20h), lag-safe 12m baseline, vacancy guard
+    creg_daily = (
+        daily_totals.with_columns(
+            (pl.col("_hours_in_day") >= CREG_MIN_DAY_HOURS)
+            .sum()
+            .over("household_id")
+            .alias("_full_days_cnt")
+        )
+        .filter(
+            (pl.col("_full_days_cnt") < CREG_MIN_FULL_DAYS)
+            | (pl.col("_hours_in_day") >= CREG_MIN_DAY_HOURS)
+        )
+        .drop("_full_days_cnt")
+        .with_columns(pl.col("date").max().over("household_id").alias("_max_date"))
+    )
+
+    prior_monthly = (
+        creg_daily.filter(pl.col("date") < (pl.col("_max_date") - pl.duration(days=29)))
+        .with_columns(pl.col("date").dt.strftime("%Y-%m").alias("_ym"))
+        .group_by(["household_id", "_ym"], maintain_order=True)
+        .agg(
+            pl.col("_daily_kwh").mean().alias("_ym_daily_kwh"),
+            pl.len().alias("_ym_days"),
+        )
+        .filter(pl.col("_ym_days") >= CREG_MIN_MONTH_DAYS)
+        .sort(["household_id", "_ym"], descending=[False, True])
+        .with_columns(pl.int_range(pl.len()).over("household_id").alias("_ym_rank"))
+        .filter(pl.col("_ym_rank") < 12)
+        .group_by("household_id", maintain_order=True)
+        .agg(pl.col("_ym_daily_kwh").median().alias("_hist_meta_daily_kwh"))
+    )
+    fallback_monthly = (
+        creg_daily.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("_ym"))
         .group_by(["household_id", "_ym"], maintain_order=True)
         .agg(pl.col("_daily_kwh").mean().alias("_ym_daily_kwh"))
         .sort(["household_id", "_ym"], descending=[False, True])
         .with_columns(pl.int_range(pl.len()).over("household_id").alias("_ym_rank"))
         .filter(pl.col("_ym_rank") < 12)
         .group_by("household_id", maintain_order=True)
-        .agg(pl.col("_ym_daily_kwh").median().fill_null(0.0).alias("creg_meta_daily_kwh"))
+        .agg(pl.col("_ym_daily_kwh").median().fill_null(0.0).alias("_fallback_meta_daily_kwh"))
     )
     recent_30d = (
-        daily_totals.with_columns(pl.col("date").max().over("household_id").alias("_max_date"))
-        .filter(pl.col("date") >= (pl.col("_max_date") - pl.duration(days=29)))
+        creg_daily.filter(pl.col("date") >= (pl.col("_max_date") - pl.duration(days=29)))
         .group_by("household_id", maintain_order=True)
-        .agg(pl.col("_daily_kwh").mean().fill_null(0.0).alias("creg_recent_daily_kwh"))
+        .agg(
+            pl.col("_daily_kwh").mean().fill_null(0.0).alias("creg_recent_daily_kwh"),
+            pl.len().alias("_days_in_30d"),
+            (pl.col("_daily_kwh") >= CREG_MIN_ACTIVE_DAILY_KWH).sum().alias("_active_days_30d"),
+        )
     )
     creg_stats = (
-        monthly_daily.join(recent_30d, on="household_id", how="left")
+        fallback_monthly.join(prior_monthly, on="household_id", how="left")
+        .join(recent_30d, on="household_id", how="left")
         .with_columns(
-            pl.col("creg_meta_daily_kwh").round(4),
+            pl.coalesce([pl.col("_hist_meta_daily_kwh"), pl.col("_fallback_meta_daily_kwh")])
+            .fill_null(0.0)
+            .round(4)
+            .alias("creg_meta_daily_kwh"),
             pl.col("creg_recent_daily_kwh").fill_null(0.0).round(4),
+            pl.col("_days_in_30d").fill_null(0),
+            pl.col("_active_days_30d").fill_null(0),
         )
         .with_columns(
             pl.when(pl.col("creg_meta_daily_kwh") > 0.0)
@@ -428,7 +514,29 @@ def extract_ami_features(
             .otherwise(0.0)
             .round(2)
             .alias("creg_ratio_pct"),
-            pl.when(pl.col("creg_meta_daily_kwh") > 0.0)
+        )
+        .with_columns(
+            (
+                (pl.col("creg_meta_daily_kwh") > 0.0)
+                & (
+                    (pl.col("creg_ratio_pct") < CREG_VACANCY_RATIO_PCT)
+                    | (
+                        (pl.col("_days_in_30d") >= 20)
+                        & (pl.col("_active_days_30d") < CREG_MIN_ACTIVE_DAYS_30D)
+                    )
+                )
+            ).alias("_is_low_occupancy")
+        )
+        .with_columns(
+            pl.when(pl.col("_is_low_occupancy"))
+            .then(pl.lit("baja_ocupacion"))
+            .when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") < 90.0))
+            .then(pl.lit("credito_lt_90"))
+            .when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") > 110.0))
+            .then(pl.lit("recargo_gt_110"))
+            .otherwise(pl.lit("neutral_90_110"))
+            .alias("creg_band"),
+            pl.when((pl.col("creg_meta_daily_kwh") > 0.0) & ~pl.col("_is_low_occupancy"))
             .then(
                 pl.max_horizontal(
                     pl.lit(0.0),
@@ -439,13 +547,13 @@ def extract_ami_features(
             .round(2)
             .alias("creg_excess_kwh_month"),
         )
-        .with_columns(
-            pl.when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") < 90.0))
-            .then(pl.lit("credito_lt_90"))
-            .when((pl.col("creg_meta_daily_kwh") > 0.0) & (pl.col("creg_ratio_pct") > 110.0))
-            .then(pl.lit("recargo_gt_110"))
-            .otherwise(pl.lit("neutral_90_110"))
-            .alias("creg_band")
+        .select(
+            "household_id",
+            "creg_meta_daily_kwh",
+            "creg_recent_daily_kwh",
+            "creg_ratio_pct",
+            "creg_band",
+            "creg_excess_kwh_month",
         )
     )
     if (
@@ -505,7 +613,15 @@ def extract_ami_features(
         .filter(pl.col("hour").is_in(night_list))
         .quantile(0.10, interpolation="linear")
         .fill_null(0.0)
-        .alias("_night_p10_kwh"),
+        .alias("night_p10_kwh"),
+        pl.col("bidir_active_kwh").sum().alias("_bidir_total_kwh"),
+        pl.col("bidir_active_kwh").mean().alias("_bidir_mean_kwh"),
+        pl.col("bidir_active_kwh").max().alias("_bidir_max_kwh"),
+        pl.col("bidir_active_kwh")
+        .filter(pl.col("hour").is_in(peak_list))
+        .sum()
+        .fill_null(0.0)
+        .alias("_bidir_peak_kwh"),
         pl.col("is_anomaly_reading").sum().cast(pl.Int64).alias("anomaly_count"),
         (pl.col("is_anomaly_reading") & (pl.col("z_score") > 0.0))
         .sum()
@@ -515,11 +631,11 @@ def extract_ami_features(
 
     if has_reactive:
         apparent_expr = (
-            pl.col("active_kwh").pow(2) + pl.col("reactive_kwh").fill_null(0.0).pow(2)
+            pl.col("bidir_active_kwh").pow(2) + pl.col("reactive_kwh").fill_null(0.0).pow(2)
         ).sqrt()
         pf_expr = (
-            pl.when(apparent_expr > MAD_EPSILON)
-            .then((pl.col("active_kwh") / apparent_expr).clip(0.0, 1.0))
+            pl.when(apparent_expr > MIN_APPARENT_KVA_FOR_PF)
+            .then((pl.col("bidir_active_kwh") / apparent_expr).clip(0.0, 1.0))
             .otherwise(None)
         )
         agg_exprs.append(pf_expr.mean().alias("power_factor_mean"))
@@ -549,6 +665,19 @@ def extract_ami_features(
         .join(spectrum_24h, on="household_id", how="left")
         .join(creg_stats, on="household_id", how="left")
         .with_columns(
+            pl.when((pl.col("total_kwh") + pl.col("solar_export_kwh")) > 0.0)
+            .then(
+                (
+                    pl.col("solar_export_kwh") / (pl.col("total_kwh") + pl.col("solar_export_kwh"))
+                ).clip(0.0, 1.0)
+            )
+            .otherwise(0.0)
+            .alias("solar_export_share"),
+        )
+        .with_columns(
+            (pl.col("solar_export_share") > PROSUMER_EXPORT_THRESHOLD).alias("_is_prosumer"),
+        )
+        .with_columns(
             pl.when(
                 (pl.col("hours_observed") >= MIN_SUFFICIENT_HOURS) & (pl.col("total_kwh") > 0.0)
             )
@@ -559,16 +688,22 @@ def extract_ami_features(
             .then(pl.col("_mean_kwh") * HOURS_PER_MONTH)
             .otherwise(0.0)
             .alias("monthly_kwh"),
-            pl.when(pl.col("total_kwh") > 0.0)
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_total_kwh") > 0.0))
+            .then((pl.col("_bidir_peak_kwh") / pl.col("_bidir_total_kwh")).clip(0.0, 1.0))
+            .when(pl.col("total_kwh") > 0.0)
             .then((pl.col("_peak_kwh") / pl.col("total_kwh")).clip(0.0, 1.0))
             .otherwise(0.0)
             .alias("peak_share"),
-            pl.when(pl.col("_max_kwh") > 0.0)
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_max_kwh") > 0.0))
+            .then((pl.col("_bidir_mean_kwh") / pl.col("_bidir_max_kwh")).clip(0.0, 1.0))
+            .when(pl.col("_max_kwh") > 0.0)
             .then((pl.col("_mean_kwh") / pl.col("_max_kwh")).clip(0.0, 1.0))
             .otherwise(0.0)
             .alias("load_factor"),
-            pl.when(pl.col("_mean_kwh") > 0.0)
-            .then((pl.col("_night_p10_kwh") / pl.col("_mean_kwh")).clip(lower_bound=0.0))
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_mean_kwh") > 0.0))
+            .then((pl.col("night_p10_kwh") / pl.col("_bidir_mean_kwh")).clip(lower_bound=0.0))
+            .when(pl.col("_mean_kwh") > 0.0)
+            .then((pl.col("night_p10_kwh") / pl.col("_mean_kwh")).clip(lower_bound=0.0))
             .otherwise(0.0)
             .alias("night_base_ratio"),
             pl.when((pl.col("_daily_mean") > 0.0) & (pl.col("days_observed") >= 2))
@@ -579,14 +714,6 @@ def extract_ami_features(
             .then(pl.col("anomaly_count") / pl.col("hours_observed"))
             .otherwise(0.0)
             .alias("anomaly_rate"),
-            pl.when((pl.col("total_kwh") + pl.col("solar_export_kwh")) > 0.0)
-            .then(
-                (
-                    pl.col("solar_export_kwh") / (pl.col("total_kwh") + pl.col("solar_export_kwh"))
-                ).clip(0.0, 1.0)
-            )
-            .otherwise(0.0)
-            .alias("solar_export_share"),
             pl.when(pl.col("hours_observed") >= MIN_SUFFICIENT_HOURS)
             .then(
                 (
@@ -621,6 +748,7 @@ def extract_ami_features(
             "peak_share",
             "load_factor",
             "night_base_ratio",
+            "night_p10_kwh",
             "volatility_cv",
             "anomaly_count",
             "anomaly_rate",
@@ -673,7 +801,7 @@ def normalize_cycle_date_expr(col_name: str = "cycle_date") -> pl.Expr:
 def compute_ami_features_until(
     ami_frame: pl.LazyFrame | pl.DataFrame,
     cutoffs_df: pl.DataFrame,
-    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20),
+    peak_hours: list[int] | tuple[int, ...] = (18, 19, 20, 21),
 ) -> pl.DataFrame:
     """Aggregate AMI features per (household_id, cycle_date) with timestamp < cycle_date."""
     empty_schema = {
@@ -746,6 +874,7 @@ def compute_ami_features_until(
             pl.col("timestamp").dt.date().alias("date"),
             pl.col("timestamp").dt.quarter().cast(pl.Int32).alias("quarter_bucket"),
             (pl.col("timestamp").dt.weekday() >= 6).alias("is_weekend"),
+            (pl.col("active_kwh") + pl.col("solar_export_kwh")).alias("bidir_active_kwh"),
         )
     )
 
@@ -794,23 +923,49 @@ def compute_ami_features_until(
             .quantile(0.10, interpolation="linear")
             .fill_null(0.0)
             .alias("_night_p10_kwh"),
+            pl.col("solar_export_kwh").sum().alias("_solar_export_kwh"),
+            pl.col("bidir_active_kwh").sum().alias("_bidir_total_kwh"),
+            pl.col("bidir_active_kwh").mean().alias("_bidir_mean_kwh"),
+            pl.col("bidir_active_kwh").max().alias("_bidir_max_kwh"),
+            pl.col("bidir_active_kwh")
+            .filter(pl.col("hour").is_in(peak_list))
+            .sum()
+            .fill_null(0.0)
+            .alias("_bidir_peak_kwh"),
             pl.col("is_anomaly_reading").sum().cast(pl.Int64).alias("_anomaly_count"),
         )
         .join(daily_stats, on=["household_id", "cycle_date"], how="left")
+        .with_columns(
+            (
+                pl.when((pl.col("_total_kwh") + pl.col("_solar_export_kwh")) > 0.0)
+                .then(
+                    pl.col("_solar_export_kwh")
+                    / (pl.col("_total_kwh") + pl.col("_solar_export_kwh"))
+                )
+                .otherwise(0.0)
+                > PROSUMER_EXPORT_THRESHOLD
+            ).alias("_is_prosumer"),
+        )
         .with_columns(
             pl.when(pl.col("_total_kwh") > 0.0)
             .then(pl.col("_mean_kwh") * HOURS_PER_MONTH)
             .otherwise(0.0)
             .alias("monthly_kwh"),
-            pl.when(pl.col("_total_kwh") > 0.0)
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_total_kwh") > 0.0))
+            .then((pl.col("_bidir_peak_kwh") / pl.col("_bidir_total_kwh")).clip(0.0, 1.0))
+            .when(pl.col("_total_kwh") > 0.0)
             .then((pl.col("_peak_kwh") / pl.col("_total_kwh")).clip(0.0, 1.0))
             .otherwise(0.0)
             .alias("peak_share"),
-            pl.when(pl.col("_max_kwh") > 0.0)
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_max_kwh") > 0.0))
+            .then((pl.col("_bidir_mean_kwh") / pl.col("_bidir_max_kwh")).clip(0.0, 1.0))
+            .when(pl.col("_max_kwh") > 0.0)
             .then((pl.col("_mean_kwh") / pl.col("_max_kwh")).clip(0.0, 1.0))
             .otherwise(0.0)
             .alias("load_factor"),
-            pl.when(pl.col("_mean_kwh") > 0.0)
+            pl.when(pl.col("_is_prosumer") & (pl.col("_bidir_mean_kwh") > 0.0))
+            .then((pl.col("_night_p10_kwh") / pl.col("_bidir_mean_kwh")).clip(lower_bound=0.0))
+            .when(pl.col("_mean_kwh") > 0.0)
             .then((pl.col("_night_p10_kwh") / pl.col("_mean_kwh")).clip(lower_bound=0.0))
             .otherwise(0.0)
             .alias("night_base_ratio"),

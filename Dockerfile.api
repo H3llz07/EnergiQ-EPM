@@ -22,9 +22,11 @@ COPY apps/api ./apps/api
 COPY configs ./configs
 
 RUN uv sync --frozen --no-dev --python 3.12 \
-    && mkdir -p /app/data/raw /app/data/processed /app/outputs \
+    && mkdir -p /app/data/raw /app/data/processed /app/outputs /app/demo_processed /app/demo_outputs \
     && uv run energiq generate-synthetic --output-dir /tmp/energiq_seed \
-    && uv run energiq run --raw-dir /tmp/energiq_seed --config-dir /app/configs --processed-dir /app/data/processed --outputs-dir /app/outputs --dataset-mode synthetic_demo \
+    && uv run energiq run --raw-dir /tmp/energiq_seed --config-dir /app/configs --processed-dir /app/demo_processed --outputs-dir /app/demo_outputs --dataset-mode synthetic_demo \
+    && cp -a /app/demo_processed/. /app/data/processed/ \
+    && cp -a /app/demo_outputs/. /app/outputs/ \
     && rm -rf /tmp/energiq_seed \
     && chown -R energiq:energiq /app
 
@@ -35,4 +37,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=3)"
 
-CMD ["sh", "-c", "if [ \"$DATASET_MODE\" = \"synthetic_demo\" ] && [ ! -f \"$DATA_PATH/audit_metrics.json\" ]; then uv run energiq generate-synthetic --output-dir /tmp/energiq_seed && uv run energiq run --raw-dir /tmp/energiq_seed --config-dir \"$CONFIG_PATH\" --processed-dir \"$DATA_PATH\" --outputs-dir \"$OUTPUTS_PATH\" --dataset-mode synthetic_demo && rm -rf /tmp/energiq_seed; fi && exec uv run uvicorn apps.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "if [ \"$DATASET_MODE\" = \"synthetic_demo\" ]; then if [ ! -f \"$DATA_PATH/audit_metrics.json\" ] || python -c \"import json, os, sys; p = os.path.join(os.environ.get('DATA_PATH', '/app/data/processed'), 'audit_metrics.json'); d = json.load(open(p, encoding='utf-8')); sys.exit(0 if d.get('dataset_mode') == 'epm_real' else 1)\" 2>/dev/null; then echo '[energiq-api] DATASET_MODE=synthetic_demo detected missing or epm_real artifacts in DATA_PATH; serving prebuilt /app/demo_processed without modifying host files.'; export DATA_PATH=/app/demo_processed OUTPUTS_PATH=/app/demo_outputs; fi; fi && exec uv run uvicorn apps.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

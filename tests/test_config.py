@@ -7,7 +7,7 @@ from energiq.contracts import ARTIFACT_FILES, CANONICAL_AMI_COLS, CANONICAL_BILL
 def test_load_yaml_configs_and_validate_ranges():
     cfg = EnergiQConfig.load(Path("configs"))
 
-    assert cfg.el_nino.peak_hours == [18, 19, 20]
+    assert cfg.el_nino.peak_hours == [18, 19, 20, 21]
     assert cfg.el_nino.tariff_cop_per_kwh > 0
     assert cfg.el_nino.cohort_scale_households > 0
 

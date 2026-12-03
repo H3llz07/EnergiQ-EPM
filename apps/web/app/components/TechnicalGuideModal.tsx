@@ -14,7 +14,7 @@ interface TechnicalGuideModalProps {
 
 const DEFAULT_ASSUMPTIONS = [
   "Tarifa de referencia residencial: $ 770 COP/kWh (mercado regulado EPM).",
-  "Ventana punta del sistema: 18:00–20:59 (horas 18, 19 y 20 locales).",
+  "Ventana punta del sistema: 18:00–21:59 (horas 18, 19, 20 y 21 locales).",
   "ICE (0–100) relativo a pares e invariante al tamaño; separado del Riesgo Tarifario.",
   "Usos finales en 2 capas: Capa 1 AMI medida (100%) + Capa 2 orientativa en rangos.",
 ];
@@ -177,7 +177,7 @@ export function TechnicalGuideModal({ open, onClose }: TechnicalGuideModalProps)
                   Por protección de datos (Sec. 13), variables como{" "}
                   <strong>estrato, ubicación, tipo de vivienda y notificaciones</strong> no están
                   disponibles en el dataset real EPM; el ICE evalúa pares sobre cohorte global. En
-                  lugar de mirar solo 18:00–20:59, el sistema perfila el{" "}
+                  lugar de mirar solo 18:00–21:59, el sistema perfila el{" "}
                   <strong>espectro horario 24h completo</strong> (ventana móvil personal de 3h y
                   regímenes horarios) junto a la punta oficial del SIN.
                 </p>
@@ -203,7 +203,7 @@ export function TechnicalGuideModal({ open, onClose }: TechnicalGuideModalProps)
                       </li>
                       <li>
                         <strong className="text-ink">XM / EPM / IPMVP:</strong> Punta SIN
-                        18:00–20:59, tarifa CU 2026 y protocolo de verificación Opción C.
+                        18:00–21:59, tarifa CU 2026 y protocolo de verificación Opción C.
                       </li>
                     </>
                   )}

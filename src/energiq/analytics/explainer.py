@@ -53,6 +53,7 @@ def build_household_explanation(
     creg_meta = household.get("creg_meta_daily_kwh")
     creg_band = household.get("creg_band")
     creg_band_labels = {
+        "baja_ocupacion": "baja ocupación / posible corte (<20% de meta, excluida de crédito CREG)",
         "credito_lt_90": "crédito (<90% meta CREG 101 120)",
         "neutral_90_110": "neutra (90–110% meta CREG 101 120)",
         "recargo_gt_110": "recargo (>110% meta CREG 101 120)",
@@ -85,7 +86,7 @@ def build_household_explanation(
         strongest_name, strongest_val = max(sub_map.items(), key=lambda kv: kv[1])
         peak_note = (
             f" Tu pico personal en el espectro 24h ocurre a las {int(p_peak_hour):02d}:00 "
-            f"({round(float(p_peak_kw), 2)} kW) frente a la punta del sistema SIN (18:00–21:00)."
+            f"({round(float(p_peak_kw), 2)} kW) frente a la punta del sistema SIN (18:00–22:00)."
             if p_peak_hour is not None and p_peak_kw is not None
             else ""
         )
@@ -142,7 +143,7 @@ def build_household_explanation(
         headline = f"Alivio en hora punta de {sim['peak_reduction_kw']} kW por hogar"
         explanation = (
             f"Al aplicar las {len(sim['selected_offer_ids'])} acciones elegidas, {hh_id} libera "
-            f"{sim['peak_reduction_kw']} kW en la punta SIN (18:00–21:00) y ahorra "
+            f"{sim['peak_reduction_kw']} kW en la punta SIN (18:00–22:00) y ahorra "
             f"{sim['saving_kwh_month']} kWh/mes (${sim['saving_cop_month']:,.0f} COP/mes). "
             f"Si {cohort_fmt} hogares comparables adoptan este plan ante El Niño, EPM evita "
             f"{sim['collective_mw_if_adopted']} MW de demanda punta.{creg_note}"

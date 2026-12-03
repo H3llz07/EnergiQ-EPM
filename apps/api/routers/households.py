@@ -1,5 +1,6 @@
 """Individual household detail, personal action simulator, and local explainer router (Block B)."""
 
+import heapq
 import json
 from typing import Any
 
@@ -107,16 +108,11 @@ def get_household_detail(
     ]
 
     anomaly_total_count = len(raw_anomalies)
-    sorted_anomalies = sorted(
+    top_anomalies = heapq.nlargest(
+        24,
         raw_anomalies,
-        key=lambda ev: str(ev["timestamp"]),
-        reverse=True,
+        key=lambda ev: (abs(float(ev["z_score"])), str(ev["timestamp"])),
     )
-    sorted_anomalies.sort(
-        key=lambda ev: abs(float(ev["z_score"])),
-        reverse=True,
-    )
-    top_anomalies = sorted_anomalies[:24]
 
     anomalies: list[AnomalyEvent] = [
         AnomalyEvent(

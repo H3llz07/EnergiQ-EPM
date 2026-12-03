@@ -130,7 +130,7 @@ def test_data_status_and_portfolio_summary_propagate_dataset_mode(
         "medio",
         "alto",
     }
-    assert sum(r["count"] for r in summary["tariff_risk_distribution"]) == 5
+    assert sum(r["count"] for r in summary["tariff_risk_distribution"]) == 4
 
 
 def test_portfolio_households_filters_sorting_and_pagination(

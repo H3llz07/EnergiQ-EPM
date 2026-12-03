@@ -10,15 +10,16 @@ from energiq.analytics.tariff_risk import (
     HIGH_RISK_THRESHOLD_PROB,
     HIGH_RISK_THRESHOLD_SCORE,
     MORA_DAYS_THRESHOLD,
+    OVERDUE_LOG_REF_DAYS,
+    SEVERE_OPEN_ARREARS_DAYS,
     predict_calibrated_probability,
+    resolve_effective_tariff_vector,
 )
 from energiq.config import ElNinoScenariosConfig
 
 MAX_HOUSEHOLD_SAVING_RATIO = 0.55
 DEFAULT_COLLECTIVE_COHORT = 250_000
 MODEL_HIGH_RISK_PROB = HIGH_RISK_THRESHOLD_PROB
-MIN_EFFECTIVE_TARIFF_COP = 250.0
-MAX_EFFECTIVE_TARIFF_COP = 1500.0
 BOOTSTRAP_REPLICATES = 400
 BOOTSTRAP_SEED = 42
 
@@ -81,7 +82,22 @@ def _build_model_feature_matrix(
             else:
                 arr = np.zeros(n, dtype=np.float64)
         elif fname == "_prior_overdue_norm":
-            arr = np.clip(days_overdue / 30.0, 0.0, 1.0)
+            arr = np.clip(
+                np.log1p(np.maximum(0.0, days_overdue)) / np.log1p(OVERDUE_LOG_REF_DAYS),
+                0.0,
+                1.0,
+            )
+        elif fname == "_prior_mora_rate":
+            if "prior_mora_rate" in df.columns:
+                arr = np.clip(
+                    df["prior_mora_rate"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            elif "_prior_mora_rate" in df.columns:
+                arr = np.clip(
+                    df["_prior_mora_rate"].fill_null(0.0).to_numpy().astype(np.float64), 0.0, 1.0
+                )
+            else:
+                arr = np.zeros(n, dtype=np.float64)
         elif fname in df.columns:
             arr = df[fname].fill_null(0.0).to_numpy().astype(np.float64)
             if fname == "peak_share":
@@ -130,41 +146,6 @@ def _bootstrap_el_nino_ci90(
     return mw_ci, gwh_ci
 
 
-def _resolve_effective_tariff_vector(suff: pl.DataFrame, default_tariff: float) -> np.ndarray:
-    """Resolve per-household COP/kWh prioritizing active_unit_cop, then bill/kWh, then fallback."""
-    n = suff.height
-    eff_col = (
-        suff["effective_tariff_cop_per_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
-        if "effective_tariff_cop_per_kwh" in suff.columns
-        else np.zeros(n, dtype=np.float64)
-    )
-    unit_col = (
-        suff["active_unit_cop"].fill_null(0.0).to_numpy().astype(np.float64)
-        if "active_unit_cop" in suff.columns
-        else np.zeros(n, dtype=np.float64)
-    )
-    bill_col = (
-        suff["current_bill_cop"].fill_null(0.0).to_numpy().astype(np.float64)
-        if "current_bill_cop" in suff.columns
-        else np.zeros(n, dtype=np.float64)
-    )
-    kwh_col = (
-        suff["monthly_kwh"].fill_null(0.0).to_numpy().astype(np.float64)
-        if "monthly_kwh" in suff.columns
-        else np.zeros(n, dtype=np.float64)
-    )
-    ratio_col = np.where(
-        (bill_col > 0.0) & (kwh_col > 0.0),
-        np.clip(
-            bill_col / np.maximum(kwh_col, 1e-6), MIN_EFFECTIVE_TARIFF_COP, MAX_EFFECTIVE_TARIFF_COP
-        ),
-        float(default_tariff),
-    )
-    unit_valid = (unit_col >= MIN_EFFECTIVE_TARIFF_COP) & (unit_col <= MAX_EFFECTIVE_TARIFF_COP)
-    eff_valid = (eff_col >= MIN_EFFECTIVE_TARIFF_COP) & (eff_col <= MAX_EFFECTIVE_TARIFF_COP)
-    return np.where(eff_valid, eff_col, np.where(unit_valid, unit_col, ratio_col))
-
-
 def _compute_vulnerability_vector(
     suff: pl.DataFrame,
     bill_scale: float,
@@ -197,19 +178,18 @@ def _compute_vulnerability_vector(
         if "days_overdue" in suff.columns
         else np.zeros(n, dtype=np.float64)
     )
-    oa_count = (
-        suff["open_arrears_count"].fill_null(0).to_numpy().astype(np.float64)
-        if "open_arrears_count" in suff.columns
-        else np.zeros(n, dtype=np.float64)
-    )
 
     safe_scale = max(1.0, bill_scale)
+    overdue_log = np.clip(
+        np.log1p(np.maximum(0.0, days_overdue)) / np.log1p(OVERDUE_LOG_REF_DAYS),
+        0.0,
+        1.0,
+    )
     vuln = (
-        32.0 * np.clip(bill / safe_scale, 0.0, 1.0)
-        + 23.0 * sub_share
-        + 18.0 * np.clip(peak_share * 2.0, 0.0, 1.0)
-        + 20.0 * np.clip(days_overdue / 30.0, 0.0, 1.0)
-        + 7.0 * np.clip(oa_count / 3.0, 0.0, 1.0)
+        38.0 * np.clip(bill / safe_scale, 0.0, 1.0)
+        + 25.0 * sub_share
+        + 20.0 * np.clip(peak_share * 2.0, 0.0, 1.0)
+        + 17.0 * overdue_log
     )
     return np.clip(vuln, 0.0, 100.0)
 
@@ -225,9 +205,9 @@ def simulate_el_nino(
     preset = str(params.get("preset", "base"))
     if preset in config.presets and preset != "personalizado":
         p_cfg = config.presets[preset]
-        adoption_rate = float(params.get("adoption_rate", p_cfg.adoption_rate))
-        peak_shift_pct = float(params.get("peak_shift_pct", p_cfg.peak_shift_pct))
-        tariff_increase_pct = float(params.get("tariff_increase_pct", p_cfg.tariff_increase_pct))
+        adoption_rate = float(p_cfg.adoption_rate)
+        peak_shift_pct = float(p_cfg.peak_shift_pct)
+        tariff_increase_pct = float(p_cfg.tariff_increase_pct)
     else:
         adoption_rate = float(params.get("adoption_rate", 0.30))
         peak_shift_pct = float(params.get("peak_shift_pct", 0.22))
@@ -262,7 +242,7 @@ def simulate_el_nino(
     total_monthly_kwh = float(suff["monthly_kwh"].fill_null(0.0).sum())
 
     peak_set = set(config.peak_hours)
-    off_peak_hours = [h for h in range(24) if h not in peak_set and h >= 6]
+    off_peak_hours = [h for h in range(6, 18) if h not in peak_set]
 
     if hourly_profiles_df is not None and not hourly_profiles_df.is_empty():
         suff_profiles = hourly_profiles_df.join(
@@ -333,7 +313,7 @@ def simulate_el_nino(
     cohort_avoided_peak_mw = round(sample_avoided_peak_mw * scale_factor, 3)
     cohort_saved_gwh = round(sample_saved_gwh * scale_factor, 3)
 
-    hh_tariff_arr = _resolve_effective_tariff_vector(suff, float(config.tariff_cop_per_kwh))
+    hh_tariff_arr = resolve_effective_tariff_vector(suff, float(config.tariff_cop_per_kwh))
     hh_daily_saved = hh_peak_block_arr * peak_shift_pct * adoption_rate * 0.35
     sample_saved_cop = round(
         float(np.sum(hh_daily_saved * 30.0 * horizon_months * hh_tariff_arr)), 2
@@ -469,10 +449,12 @@ def simulate_el_nino(
             else np.zeros(suff.height, dtype=np.float64)
         )
         arrears_floor = np.where(
-            (oa_count > 0) & (oa_days > MORA_DAYS_THRESHOLD),
+            (oa_count > 0) & (oa_days > SEVERE_OPEN_ARREARS_DAYS),
             np.minimum(
-                0.95,
-                0.42 + 0.08 * np.minimum(oa_count, 4.0) + 0.12 * np.minimum(oa_days / 180.0, 1.5),
+                0.92,
+                0.38
+                + 0.05 * np.minimum(oa_count, 4.0)
+                + 0.08 * (np.log1p(oa_days) / np.log1p(365.0)),
             ),
             0.0,
         )
@@ -624,10 +606,12 @@ def simulate_el_nino(
 
     peak_start = f"{min(config.peak_hours):02d}:00"
     peak_end = f"{max(config.peak_hours) + 1:02d}:00"
+    xm_start = min(config.peak_hours) + 1
+    xm_end = max(config.peak_hours) + 1
     assumptions = [
         (
-            f"Ventana punta SIN simulada: {peak_start}–{peak_end} (periodos XM 19–21); "
-            "el perfil individual considera todo el espectro 24h."
+            f"Ventana punta SIN simulada: {peak_start}–{peak_end} "
+            f"(periodos XM {xm_start}–{xm_end}); el perfil individual cubre 24h."
         ),
         (
             f"Horizonte: {horizon_months} meses; adopción: {adoption_rate * 100:.0f}%; "
@@ -639,8 +623,8 @@ def simulate_el_nino(
             f"IC 90% bootstrap B={BOOTSTRAP_REPLICATES} mide varianza y asume representatividad)."
         ),
         (
-            "Física 65% traslado a valle / 35% conservación neta (Brattle/LBNL 2024–2025) y "
-            "ahorro COP con tarifa real (active_unit_cop, fallback $770/kWh); potencial simulado."
+            "Física 65% traslado a valle diurno (06:00–17:00) / 35% conservación neta "
+            "(Brattle/LBNL) y tarifa neta post-subsidio ($770/kWh fallback); sin pico rebote."
         ),
         (
             "CREG 101 120 de 2026: meta = mediana diaria 12m; recargo >110% (+30% subsidiados / "
@@ -773,30 +757,34 @@ def simulate_household_actions(
         or (float(household.get("tariff_risk_score") or 0.0) / 100.0)
     )
 
-    unit_tar = float(
-        household.get("effective_tariff_cop_per_kwh") or household.get("active_unit_cop") or 0.0
+    scalar_row = {
+        k: v for k, v in household.items() if isinstance(v, (int, float, str, bool)) or v is None
+    }
+    effective_tariff = float(
+        resolve_effective_tariff_vector(pl.DataFrame([scalar_row]), DEFAULT_TARIFF_COP_PER_KWH)[0]
     )
-    if MIN_EFFECTIVE_TARIFF_COP <= unit_tar <= MAX_EFFECTIVE_TARIFF_COP:
-        effective_tariff = unit_tar
-    elif monthly_kwh > 0 and current_bill > 0:
-        effective_tariff = max(
-            MIN_EFFECTIVE_TARIFF_COP,
-            min(MAX_EFFECTIVE_TARIFF_COP, current_bill / monthly_kwh),
-        )
-    else:
-        effective_tariff = DEFAULT_TARIFF_COP_PER_KWH
 
     raw_saving_kwh = sum(float(r.get("saving_kwh_month") or 0.0) for r in chosen)
-    max_saving_kwh = monthly_kwh * MAX_HOUSEHOLD_SAVING_RATIO
-    saving_kwh = round(min(raw_saving_kwh, max_saving_kwh), 2) if monthly_kwh > 0 else 0.0
-
     raw_saving_cop = sum(float(r.get("saving_cop_month") or 0.0) for r in chosen)
-    if raw_saving_kwh > 0 and saving_kwh < raw_saving_kwh:
-        saving_cop = round(
-            min(saving_kwh * effective_tariff, current_bill * MAX_HOUSEHOLD_SAVING_RATIO), 2
-        )
+    if monthly_kwh > 0 and chosen:
+        remaining_frac = 1.0
+        for r in chosen:
+            r_kwh = max(0.0, float(r.get("saving_kwh_month") or 0.0))
+            frac_i = min(MAX_HOUSEHOLD_SAVING_RATIO, r_kwh / monthly_kwh)
+            remaining_frac *= 1.0 - frac_i
+        eff_frac = min(MAX_HOUSEHOLD_SAVING_RATIO, 1.0 - remaining_frac)
+        saving_kwh = round(monthly_kwh * eff_frac, 2)
     else:
-        saving_cop = round(min(raw_saving_cop, current_bill * MAX_HOUSEHOLD_SAVING_RATIO), 2)
+        saving_kwh = 0.0
+
+    bill_cap = current_bill * MAX_HOUSEHOLD_SAVING_RATIO if current_bill > 0 else float("inf")
+    if raw_saving_kwh > 0 and saving_kwh < raw_saving_kwh:
+        scale_down = saving_kwh / raw_saving_kwh
+        saving_cop = round(min(raw_saving_cop * scale_down, bill_cap), 2)
+    elif raw_saving_cop > 0:
+        saving_cop = round(min(raw_saving_cop, bill_cap), 2)
+    else:
+        saving_cop = round(min(saving_kwh * effective_tariff, bill_cap), 2)
 
     new_bill = round(max(0.0, current_bill - saving_cop), 2)
     peak_reduction_kw = round(sum(float(r.get("peak_reduction_kw") or 0.0) for r in chosen), 4)

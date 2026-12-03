@@ -14,7 +14,11 @@ import polars as pl
 from energiq.analytics.correlations import compute_portfolio_correlations
 from energiq.analytics.end_uses import estimate_end_uses_two_layers
 from energiq.analytics.ice import compute_ice_scores
-from energiq.analytics.recommendations import build_portfolio_csv_text, generate_recommendations
+from energiq.analytics.recommendations import (
+    MAX_HOUSEHOLD_SAVING_RATIO,
+    build_portfolio_csv_text,
+    generate_recommendations,
+)
 from energiq.analytics.segmentation import segment_households
 from energiq.analytics.simulation import build_el_nino_scenarios_rows, simulate_el_nino
 from energiq.analytics.tariff_risk import (
@@ -24,7 +28,7 @@ from energiq.analytics.tariff_risk import (
 )
 from energiq.audit.profiler import compute_billing_ami_reconciliation
 from energiq.config import EnergiQConfig
-from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES
+from energiq.contracts import ARTIFACT_FILES, OUTPUT_FILES, sanitize_csv_text
 from energiq.features.ami_features import extract_ami_features
 from energiq.ingestion.loader import load_raw_tables
 
@@ -54,15 +58,15 @@ EXTERNAL_REFERENCES_2026: list[dict[str, str]] = [
         ),
     },
     {
-        "decision_area": "Ventana punta del sistema (18:00–20:59) frente a espectro 24h",
+        "decision_area": "Ventana punta del sistema (18:00–21:59) frente a espectro 24h",
         "entity": "XM (CND)",
         "document": "Informes de Operación del SIN y Administración del Mercado 2024–2025",
         "source_domain": "xm.com.co",
         "year": "2024–2025",
         "consulted_at": "2026-12-02",
         "justification": (
-            "La demanda máxima del SIN ocurre en los periodos 19–21, mientras cada hogar "
-            "conserva su pico propio en el espectro completo 24h."
+            "La demanda máxima del SIN ocurre en los periodos 19–22 (incluye pico nocturno 21h), "
+            "mientras cada hogar conserva su pico propio en el espectro completo 24h."
         ),
     },
     {
@@ -241,9 +245,62 @@ def run_full_pipeline(
             }
         )
     else:
-        saving_agg = recs_df.group_by("household_id").agg(
-            pl.col("saving_kwh_month").sum().round(2).alias("potential_saving_kwh"),
-            pl.col("saving_cop_month").sum().round(2).alias("potential_saving_cop"),
+        hh_caps = enriched.select("household_id", "monthly_kwh", "current_bill_cop")
+        saving_agg = (
+            recs_df.join(hh_caps, on="household_id", how="left")
+            .with_columns(
+                pl.when(pl.col("monthly_kwh").fill_null(0.0) > 0.0)
+                .then(
+                    1.0
+                    - (pl.col("saving_kwh_month") / pl.col("monthly_kwh")).clip(
+                        0.0, MAX_HOUSEHOLD_SAVING_RATIO
+                    )
+                )
+                .otherwise(1.0)
+                .alias("_remain_frac")
+            )
+            .group_by("household_id")
+            .agg(
+                pl.col("monthly_kwh").first().fill_null(0.0).alias("_m_kwh"),
+                pl.col("current_bill_cop").first().fill_null(0.0).alias("_bill_cop"),
+                pl.col("_remain_frac").product().alias("_prod_remain"),
+                pl.col("saving_kwh_month").sum().alias("_raw_sum_kwh"),
+                pl.col("saving_cop_month").sum().alias("_raw_sum_cop"),
+            )
+            .with_columns(
+                pl.min_horizontal(
+                    pl.lit(MAX_HOUSEHOLD_SAVING_RATIO),
+                    (1.0 - pl.col("_prod_remain")).clip(0.0, 1.0),
+                ).alias("_eff_frac")
+            )
+            .with_columns(
+                (pl.col("_m_kwh") * pl.col("_eff_frac")).round(2).alias("potential_saving_kwh")
+            )
+            .with_columns(
+                pl.when(
+                    (pl.col("_raw_sum_kwh") > 0.0)
+                    & (pl.col("potential_saving_kwh") < pl.col("_raw_sum_kwh"))
+                )
+                .then(
+                    pl.col("_raw_sum_cop")
+                    * (pl.col("potential_saving_kwh") / pl.col("_raw_sum_kwh"))
+                )
+                .otherwise(pl.col("_raw_sum_cop"))
+                .alias("_scaled_cop")
+            )
+            .with_columns(
+                pl.when(pl.col("_bill_cop") > 0.0)
+                .then(
+                    pl.min_horizontal(
+                        pl.col("_scaled_cop"),
+                        pl.col("_bill_cop") * MAX_HOUSEHOLD_SAVING_RATIO,
+                    )
+                )
+                .otherwise(pl.col("_scaled_cop"))
+                .round(2)
+                .alias("potential_saving_cop")
+            )
+            .select("household_id", "potential_saving_kwh", "potential_saving_cop")
         )
 
     households_ice = (
@@ -264,8 +321,8 @@ def run_full_pipeline(
     has_notifications = notifications_df is not None and not notifications_df.is_empty()
     assumptions = [
         (
-            f"Tarifa efectiva por hogar desde active_unit_cop / factura (fallback ponderado "
-            f"{cfg.el_nino.tariff_cop_per_kwh:,.0f} COP/kWh vs. CU pleno 2026 ~$991/kWh)."
+            f"Tarifa efectiva neta post-subsidio por hogar desde active_unit_cop * (1 - subsidio) "
+            f"(fallback {cfg.el_nino.tariff_cop_per_kwh:,.0f} COP/kWh vs. CU pleno 2026 ~$991/kWh)."
         ),
         (
             f"Ventana punta SIN evaluada: {peak_start}–{peak_end}; el análisis de perfil "
@@ -273,7 +330,7 @@ def run_full_pipeline(
         ),
         (
             "ICE calculado por pares sin sesgo de tamaño ni mezcla de mora; "
-            "Riesgo Tarifario en eje separado."
+            "Riesgo Tarifario en eje separado (umbral medio >= 35, alto >= 55)."
         ),
         (
             "Privacidad EPM: estrato, ubicación, tipo de vivienda y notificaciones no vienen en "
@@ -282,7 +339,11 @@ def run_full_pipeline(
         f"Salud de pago: {TARGET_DEFINITION_ES}",
         f"Política facturas 'Cancelada': {CANCELADA_POLICY_ES}",
         (
-            "Usos finales Capa 1 (medido AMI 24h = 100%) alimentan modelos; "
+            "CREG 101 120: meta histórica sobre días completos (>=20h) previos a la ventana 30d; "
+            "inmuebles con baja ocupación (<20% de meta) se excluyen de crédito."
+        ),
+        (
+            "Usos finales Capa 1 (piso continuo 24h real, suma = 100%) alimentan modelos; "
             "Capa 2 es estimación orientativa."
         ),
         (
@@ -422,7 +483,7 @@ def run_full_pipeline(
                 f"{base_sim['protected_households_from_mora']:,} hogares en cohorte."
             ),
             "decision": (
-                "Activar campaña de traslado 65%/35% y migración a PREPAGO "
+                "Activar campaña de traslado a valle diurno (06:00–17:00) y migración a PREPAGO "
                 "antes del pico de escasez."
             ),
             "energy_impact": (
@@ -484,14 +545,14 @@ def run_full_pipeline(
         (json.dumps(audit_metrics, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
     )
 
-    # Export official CSV deliverables atomically
+    # Export official CSV deliverables atomically with formula-injection sanitization
     drop_cols = [
         c for c in ("end_use_layer2_json", "risk_drivers_json") if c in households_ice.columns
     ]
     ice_csv_path = outputs_dir / OUTPUT_FILES["ice_table"]
     _atomic_write_bytes(
         ice_csv_path,
-        ("\ufeff" + households_ice.drop(drop_cols).write_csv()).encode("utf-8"),
+        ("\ufeff" + sanitize_csv_text(households_ice.drop(drop_cols).write_csv())).encode("utf-8"),
     )
 
     nino_rows = build_el_nino_scenarios_rows(
@@ -504,12 +565,15 @@ def run_full_pipeline(
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerows(nino_rows)
     nino_csv_path = outputs_dir / OUTPUT_FILES["el_nino_scenarios"]
-    _atomic_write_bytes(nino_csv_path, ("\ufeff" + buf.getvalue()).encode("utf-8"))
+    _atomic_write_bytes(
+        nino_csv_path,
+        ("\ufeff" + sanitize_csv_text(buf.getvalue())).encode("utf-8"),
+    )
 
     portfolio_csv_path = outputs_dir / OUTPUT_FILES["portfolio"]
     _atomic_write_bytes(
         portfolio_csv_path,
-        ("\ufeff" + build_portfolio_csv_text(recs_df)).encode("utf-8"),
+        ("\ufeff" + sanitize_csv_text(build_portfolio_csv_text(recs_df))).encode("utf-8"),
     )
 
     return PipelineSummary(

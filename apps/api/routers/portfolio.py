@@ -24,7 +24,7 @@ from energiq.contracts import ARTIFACT_FILES
 
 router = APIRouter(tags=["portfolio"])
 _SUMMARY_LOCK = threading.Lock()
-_SUMMARY_CACHE: dict[tuple[str, int, int, str], PortfolioSummaryResponse] = {}
+_SUMMARY_CACHE: dict[tuple[str, str], tuple[tuple[int, int], PortfolioSummaryResponse]] = {}
 
 SortColumn = Literal[
     "ice_score",
@@ -80,16 +80,12 @@ def get_portfolio_summary(
     dataset_mode = store.assert_dataset_mode_allowed(settings.DATASET_MODE)
     audit_path = store.data_path / ARTIFACT_FILES["audit_metrics"]
     audit_mtime_ns = audit_path.stat().st_mtime_ns if audit_path.exists() else 0
-    cache_key = (
-        str(store.data_path.resolve()),
-        store.get_households_mtime_ns(),
-        audit_mtime_ns,
-        dataset_mode,
-    )
+    cache_key = (str(store.data_path.resolve()), dataset_mode)
+    mtime_pair = (store.get_households_mtime_ns(), audit_mtime_ns)
     with _SUMMARY_LOCK:
         cached = _SUMMARY_CACHE.get(cache_key)
-        if cached is not None:
-            return cached.model_copy(deep=True)
+        if cached is not None and cached[0] == mtime_pair:
+            return cached[1].model_copy(deep=True)
 
     df = store.load_households_ice()
     audit_metrics = store.load_audit_metrics() if audit_path.exists() else {}
@@ -117,7 +113,11 @@ def get_portfolio_summary(
             pillar_impact_matrix=pillar_impact_matrix,
         )
 
-    agg_row = df.select(
+    suff_df = df.filter(pl.col("coverage_status") == "sufficient")
+    suff_total = suff_df.height
+    agg_source = suff_df if suff_total > 0 else df
+
+    agg_row = agg_source.select(
         pl.col("ice_score").drop_nulls().mean().alias("avg_ice"),
         pl.col("monthly_kwh").mean().alias("avg_monthly_kwh"),
         (pl.col("tariff_risk_level") == "alto").sum().cast(pl.Int64).alias("high_risk"),
@@ -125,9 +125,9 @@ def get_portfolio_summary(
     ).row(0, named=True)
 
     creg_surcharge_risk_households = 0
-    has_creg_band = "creg_band" in df.columns
-    has_creg_excess = "creg_excess_kwh_month" in df.columns
-    if has_creg_band or has_creg_excess:
+    has_creg_band = "creg_band" in suff_df.columns
+    has_creg_excess = "creg_excess_kwh_month" in suff_df.columns
+    if suff_total > 0 and (has_creg_band or has_creg_excess):
         band_cond = (
             (pl.col("creg_band").cast(pl.String) == "recargo_gt_110").fill_null(False)
             if has_creg_band
@@ -138,22 +138,29 @@ def get_portfolio_summary(
             if has_creg_excess
             else pl.lit(False)
         )
-        creg_surcharge_risk_households = int(df.filter(band_cond | excess_cond).height)
+        creg_surcharge_risk_households = int(suff_df.filter(band_cond | excess_cond).height)
 
-    avg_ice = round(float(agg_row["avg_ice"] or 0.0), 2)
-    avg_monthly_kwh = round(float(agg_row["avg_monthly_kwh"] or 0.0), 2)
-    high_risk_households = int(agg_row["high_risk"] or 0)
-    total_saving_cop = round(float(agg_row["total_saving_cop"] or 0.0), 2)
+    avg_ice = round(float(agg_row["avg_ice"] or 0.0), 2) if suff_total > 0 else 0.0
+    avg_monthly_kwh = round(float(agg_row["avg_monthly_kwh"] or 0.0), 2) if suff_total > 0 else 0.0
+    high_risk_households = int(agg_row["high_risk"] or 0) if suff_total > 0 else 0
+    total_saving_cop = round(float(df["potential_saving_cop"].sum() or 0.0), 2)
 
-    risk_counts_df = df.group_by("tariff_risk_level").len()
-    risk_counts = {
-        str(r["tariff_risk_level"]): int(r["len"]) for r in risk_counts_df.iter_rows(named=True)
-    }
+    risk_counts_df = (
+        suff_df.group_by("tariff_risk_level").len() if suff_total > 0 else pl.DataFrame()
+    )
+    risk_counts = (
+        {str(r["tariff_risk_level"]): int(r["len"]) for r in risk_counts_df.iter_rows(named=True)}
+        if not risk_counts_df.is_empty()
+        else {}
+    )
+    risk_denom = max(1, suff_total)
     risk_dist = [
         RiskDistributionItem(
             risk_level=level,
             count=risk_counts.get(level, 0),
-            share_pct=round((risk_counts.get(level, 0) / total) * 100.0, 2),
+            share_pct=round((risk_counts.get(level, 0) / risk_denom) * 100.0, 2)
+            if suff_total > 0
+            else 0.0,
         )
         for level in RISK_LEVELS
     ]
@@ -206,7 +213,7 @@ def get_portfolio_summary(
         pillar_impact_matrix=pillar_impact_matrix,
     )
     with _SUMMARY_LOCK:
-        _SUMMARY_CACHE[cache_key] = response
+        _SUMMARY_CACHE[cache_key] = (mtime_pair, response)
     return response.model_copy(deep=True)
 
 
